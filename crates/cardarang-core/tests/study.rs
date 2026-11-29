@@ -39,6 +39,21 @@ fn forgotten_card_comes_back_in_the_same_session() {
 }
 
 #[test]
+fn a_card_known_after_a_lapse_waits_for_its_due_time() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("Japanese", None, at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("ありがとう"), &Side::text("Thank you"), at(MORNING)).unwrap();
+
+    col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
+    assert_eq!(col.next_card(None, at(MORNING + 15_000)).unwrap().unwrap().id, card);
+    col.answer(&card, Answer::Knew, at(MORNING + 15_000)).unwrap();
+
+    // Due again within minutes, yet not shown early: the session ends instead.
+    assert_eq!(col.next_card(None, at(MORNING + 20_000)).unwrap(), None);
+    assert_eq!(col.study_counts(None, at(MORNING + 20_000)).unwrap().due, 1);
+}
+
+#[test]
 fn known_card_is_due_again_on_a_later_day() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("Facts", None, at(MORNING)).unwrap();
