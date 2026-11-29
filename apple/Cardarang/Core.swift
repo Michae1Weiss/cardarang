@@ -67,6 +67,10 @@ final class Library {
     let core: Core?
     /// Today's cards across all decks; `nil` until first loaded.
     private(set) var counts: StudyCounts?
+    /// Every deck, sorted by name; the tree is in each deck's `parent`.
+    private(set) var decks: [Deck] = []
+    /// Today's cards per deck id, sub-decks included.
+    private(set) var deckCounts: [String: StudyCounts] = [:]
     /// A message for the screen, set by the last call that failed.
     private(set) var failure: String?
 
@@ -109,9 +113,87 @@ final class Library {
     }
 
     func refresh() async {
-        if let counts = await run({ try $0.studyCounts(scope: nil, now: .current) }) {
-            self.counts = counts
+        struct Overview: Sendable {
+            var total: StudyCounts
+            var decks: [Deck]
+            var counts: [String: StudyCounts]
         }
+        let overview = await run { collection in
+            let now = Now.current
+            let decks = try collection.decks()
+            var counts: [String: StudyCounts] = [:]
+            for deck in decks {
+                counts[deck.id] = try collection.studyCounts(scope: deck.id, now: now)
+            }
+            return Overview(total: try collection.studyCounts(scope: nil, now: now), decks: decks, counts: counts)
+        }
+        if let overview {
+            counts = overview.total
+            decks = overview.decks
+            deckCounts = overview.counts
+        }
+    }
+
+    func children(of parent: String?) -> [Deck] {
+        decks.filter { $0.parent == parent }
+    }
+
+    func deck(_ id: String) -> Deck? {
+        decks.first { $0.id == id }
+    }
+
+    /// The deck's name after its parents' names, as in "German / Everyday".
+    func path(of deck: Deck) -> String {
+        var names = [deck.name]
+        var parent = deck.parent.flatMap(self.deck)
+        while let next = parent, names.count < decks.count {
+            names.insert(next.name, at: 0)
+            parent = next.parent.flatMap(self.deck)
+        }
+        return names.joined(separator: " / ")
+    }
+
+    /// Decks that `deck` may move under: every deck but itself and its own sub-decks.
+    func moveTargets(for deck: Deck) -> [Deck] {
+        var inside: Set<String> = [deck.id]
+        var grew = true
+        while grew {
+            grew = false
+            for candidate in decks where !inside.contains(candidate.id) {
+                if let parent = candidate.parent, inside.contains(parent) {
+                    inside.insert(candidate.id)
+                    grew = true
+                }
+            }
+        }
+        return decks.filter { !inside.contains($0.id) }.sorted { path(of: $0) < path(of: $1) }
+    }
+
+    /// `nil` when the name was empty or the core refused.
+    @discardableResult
+    func createDeck(_ name: String, parent: String?) async -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        let id = await run { try $0.createDeck(name: name, parent: parent, now: .current) }
+        await refresh()
+        return id
+    }
+
+    func renameDeck(_ id: String, to name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        _ = await run { try $0.renameDeck(id: id, name: name, now: .current) }
+        await refresh()
+    }
+
+    func moveDeck(_ id: String, under parent: String?) async {
+        _ = await run { try $0.moveDeck(id: id, parent: parent, now: .current) }
+        await refresh()
+    }
+
+    func deleteDeck(_ id: String) async {
+        _ = await run { try $0.deleteDeck(id: id, now: .current) }
+        await refresh()
     }
 
     /// Closes the collection before iOS suspends the app, within a background task.
@@ -134,6 +216,8 @@ final class Library {
 
     private static func message(_ error: Error) -> String {
         switch error {
+        case CardarangError.DeckIntoItself:
+            "A deck can't move into itself or one of its sub-decks."
         case CardarangError.NewerCollection:
             "This collection was written by a newer version of Cardarang. Update the app."
         case let CardarangError.Internal(message):

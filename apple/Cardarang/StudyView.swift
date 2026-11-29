@@ -30,9 +30,9 @@ struct StudyView: View {
     private let thud = UIImpactFeedbackGenerator(style: .heavy)
     private let cardWidth: CGFloat = 620
 
-    init(library: Library) {
+    init(library: Library, scope: String?) {
         self.library = library
-        _session = State(initialValue: StudySession(library: library))
+        _session = State(initialValue: StudySession(library: library, scope: scope))
     }
 
     var body: some View {

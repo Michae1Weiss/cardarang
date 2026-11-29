@@ -25,6 +25,8 @@ final class StudySession {
     }
 
     private let library: Library
+    /// The deck studied with its sub-decks; `nil` for every deck.
+    private let scope: String?
     private(set) var history: [Answered] = []
     /// The index in `history` of the card shown again; `nil` shows `live`.
     private(set) var position: Int?
@@ -33,8 +35,9 @@ final class StudySession {
     /// What follows the shown card, drawn underneath it.
     private(set) var underneath: Face?
 
-    init(library: Library) {
+    init(library: Library, scope: String?) {
         self.library = library
+        self.scope = scope
     }
 
     var face: Face? { face(at: position) }
@@ -50,7 +53,8 @@ final class StudySession {
     var canGoBack: Bool { (position ?? history.count) > 0 }
 
     func start() async {
-        if let next = await library.run({ try $0.nextCard(scope: nil, now: .current) }) {
+        let scope = scope
+        if let next = await library.run({ try $0.nextCard(scope: scope, now: .current) }) {
             live = next
         }
         await findUnderneath()
@@ -62,9 +66,10 @@ final class StudySession {
         if let position {
             let entry = history[position]
             if entry.answer != answer {
+                let scope = scope
                 let stored = await library.run { collection in
                     try collection.regrade(slot: entry.slot, answer: answer, now: .current)
-                    return try collection.nextCard(scope: nil, now: .current)
+                    return try collection.nextCard(scope: scope, now: .current)
                 }
                 guard let stored else { return }
                 history[position].answer = answer
@@ -73,9 +78,10 @@ final class StudySession {
             self.position = position + 1 < history.count ? position + 1 : nil
             await findUnderneath()
         } else if let card = live {
+            let scope = scope
             let stored = await library.run { collection in
                 let slot = try collection.answer(card: card.id, answer: answer, now: .current)
-                return (slot, try collection.nextCard(scope: nil, now: .current))
+                return (slot, try collection.nextCard(scope: scope, now: .current))
             }
             guard let (slot, next) = stored else { return }
             history.append(Answered(card: card, slot: slot, answer: answer))
@@ -98,7 +104,8 @@ final class StudySession {
             underneath = face(at: position + 1)
         } else if let live {
             let shown = live.id
-            let next = await library.run { try $0.nextCardAfter(scope: nil, shown: shown, now: .current) } ?? nil
+            let scope = scope
+            let next = await library.run { try $0.nextCardAfter(scope: scope, shown: shown, now: .current) } ?? nil
             underneath = next.map { Face(card: $0, answer: nil) }
         } else {
             underneath = nil

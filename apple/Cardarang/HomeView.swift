@@ -1,49 +1,30 @@
-// The first screen: the button that starts studying (PRODUCT.md, principle 1).
+// The first screen: the button that starts studying all decks (PRODUCT.md, principle 1), then
+// the top-level decks.
 
 import SwiftUI
 
 struct HomeView: View {
     let library: Library
-    @State private var studying = Debug.openStudy
+    @Binding var path: [Route]
 
     var body: some View {
-        VStack(spacing: 12) {
-            Button {
-                studying = true
-            } label: {
-                Text("Study")
-                    .font(.title2.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+        List {
+            Section {
+                StudyButton(counts: library.counts) { path.append(.study(nil)) }
+                    .disabled(library.core == nil)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+            } footer: {
+                if let failure = library.failure {
+                    Text(failure).foregroundStyle(.red)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(library.core == nil)
 
-            Text(summary)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            Section("Decks") {
+                DeckRows(library: library, parent: nil)
+            }
         }
-        .padding(24)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, 40)
         .navigationTitle("Cardarang")
-        .navigationDestination(isPresented: $studying) {
-            StudyView(library: library)
-        }
-        .task(id: studying) {
-            if !studying { await library.refresh() }
-        }
-    }
-
-    private var summary: String {
-        if let failure = library.failure { return failure }
-        // A space keeps the line's height while loading, so nothing moves (principle 2).
-        guard let counts = library.counts else { return " " }
-        return switch counts.due + counts.new {
-        case 0: "Nothing to study for now"
-        case 1: "1 card for today"
-        case let n: "\(n) cards for today"
-        }
+        .onAppear { Task { await library.refresh() } }
     }
 }
