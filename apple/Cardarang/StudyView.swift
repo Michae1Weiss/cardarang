@@ -16,12 +16,15 @@ struct StudyView: View {
     @State private var throwing = false
     /// A tap during a throw is meant for the next card, which takes this as its `revealed`.
     @State private var revealNext = false
-    @State private var gradedCount = 0
+    /// Set while the card is dragged past the throw threshold; crossing it is felt.
+    @State private var armed = false
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
     /// A drag past this fraction of the width grades the card when released.
-    private let throwFraction: CGFloat = 0.18
+    private let throwFraction: CGFloat = 0.35
+    private let tick = UIImpactFeedbackGenerator(style: .medium)
+    private let thud = UIImpactFeedbackGenerator(style: .heavy)
     private let cardWidth: CGFloat = 620
 
     init(library: Library) {
@@ -57,7 +60,6 @@ struct StudyView: View {
                     .disabled(!session.canGoBack || throwing)
             }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: gradedCount)
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -121,16 +123,27 @@ struct StudyView: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: 6)
             .onChanged { value in
-                if !throwing { offset = value.translation }
+                guard !throwing else { return }
+                // Sideways only: the card never follows the finger up or down.
+                offset = CGSize(width: value.translation.width, height: 0)
+                let past = abs(offset.width) > width * throwFraction
+                if past != armed {
+                    armed = past
+                    if past { tick.impactOccurred() } else { tick.prepare() }
+                }
             }
             .onEnded { value in
                 guard !throwing else { return }
+                armed = false
                 let dx = value.translation.width
                 let flick = value.predictedEndTranslation.width
-                if abs(dx) > width * throwFraction || abs(flick) > width * 0.6 {
-                    grade((dx + flick) > 0 ? .knew : .forgot)
+                // A short fast flick counts only when it is clearly meant: past half the
+                // threshold and heading well beyond the edge in the same direction.
+                let flung = abs(dx) > width * throwFraction / 2 && abs(flick) > width && dx * flick > 0
+                if abs(dx) > width * throwFraction || flung {
+                    grade(dx > 0 ? .knew : .forgot)
                 } else {
-                    withAnimation(.spring(duration: 0.25)) { offset = .zero }
+                    withAnimation(.spring(duration: 0.3, bounce: 0)) { offset = .zero }
                 }
             }
     }
@@ -147,7 +160,7 @@ struct StudyView: View {
         guard face != nil, !throwing else { return }
         throwing = true
         revealNext = false
-        gradedCount += 1
+        thud.impactOccurred()
         // Stored while the card flies out; the next card is shown once both are done.
         let stored = Task { await session.grade(answer) }
         let direction: CGFloat = answer == .knew ? 1 : -1

@@ -1,5 +1,6 @@
-// One card: the front on top, the back below, the back covered until uncovered
-// (PRODUCT.md, principle 7). Draws text only, media follow; StudyView owns the gestures.
+// One card: the front at the top, as tall as its text, and the back below it, covered by a
+// sticky note until uncovered (PRODUCT.md, principle 7). Draws text only, media follow;
+// StudyView owns the gestures.
 
 import SwiftUI
 
@@ -13,13 +14,21 @@ struct CardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            side(card.front.text, font: .title.weight(.semibold))
+            MarkdownText(card.front.text)
+                .font(.title2.weight(.semibold))
+                .padding(.horizontal, 24)
+                // Room above the front for the grade badge and the drag labels.
+                .padding(.top, 52)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity)
             Divider().padding(.horizontal, 24)
-            side(card.back.text, font: .title2)
-                .overlay {
-                    // The back is laid out even while covered, so uncovering moves nothing.
-                    cover.opacity(revealed ? 0 : 1)
-                }
+            MarkdownText(card.back.text)
+                .font(.title3)
+                .padding(12)
+                // The note sits on the answer's own frame, so it covers answers of any length.
+                .overlay { StickyNote(peeled: revealed) }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -30,7 +39,7 @@ struct CardView: View {
             if let answer { badge(answer) }
         }
         .overlay { gradeTint }
-        .animation(.easeOut(duration: 0.15), value: revealed)
+        .animation(.easeOut(duration: 0.22), value: revealed)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(revealed ? "\(front), \(back)" : front)
         .accessibilityValue(answer.map { $0 == .knew ? "Graded: knew it" : "Graded: forgot it" } ?? "")
@@ -40,25 +49,6 @@ struct CardView: View {
     private var front: String { MarkdownText.plain(card.front.text) }
     private var back: String { MarkdownText.plain(card.back.text) }
 
-    private func side(_ text: String, font: Font) -> some View {
-        MarkdownText(text)
-            .font(font)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var cover: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            // Opaque: the system fill colours are translucent and would let the answer through.
-            .fill(Color(.systemGray5))
-            .overlay {
-                Text("Tap to uncover")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
-    }
-
     private func badge(_ answer: Answer) -> some View {
         let knew = answer == .knew
         return Text(knew ? "Knew" : "Forgot")
@@ -67,21 +57,58 @@ struct CardView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background((knew ? Color.green : Color.red).opacity(0.14), in: .capsule)
-            .padding(.top, 16)
+            .padding(.top, 14)
     }
 
+    /// One label per direction, each fading in only on its own side, so a card swinging back
+    /// through the middle never shows both.
     private var gradeTint: some View {
-        let knew = pull > 0
-        let strength = min(abs(pull), 1)
-        return RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .fill((knew ? Color.green : Color.red).opacity(0.18 * strength))
-            .overlay(alignment: knew ? .topLeading : .topTrailing) {
-                Text(knew ? "Knew" : "Forgot")
-                    .font(.headline)
-                    .foregroundStyle(knew ? Color.green : Color.red)
-                    .padding(20)
-                    .opacity(strength)
+        let knew = min(max(pull, 0), 1)
+        let forgot = min(max(-pull, 0), 1)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.green.opacity(0.18 * knew))
+            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.red.opacity(0.18 * forgot))
+        }
+        .overlay(alignment: .topLeading) { label("Knew", .green).opacity(knew) }
+        .overlay(alignment: .topTrailing) { label("Forgot", .red).opacity(forgot) }
+        .allowsHitTesting(false)
+    }
+
+    private func label(_ text: String, _ color: Color) -> some View {
+        Text(text)
+            .font(.headline)
+            .foregroundStyle(color)
+            .padding(20)
+    }
+}
+
+/// A yellow sticky note with a strip of tape, at least note-sized, over whatever it overlays.
+private struct StickyNote: View {
+    let peeled: Bool
+
+    private static let paper = Color(red: 0.98, green: 0.91, blue: 0.63)
+    private static let ink = Color(red: 0.48, green: 0.41, blue: 0.17)
+
+    var body: some View {
+        Rectangle()
+            .fill(Self.paper)
+            .shadow(color: .black.opacity(0.18), radius: 3, x: 1, y: 2)
+            .overlay {
+                Text("tap to peel off")
+                    .font(.footnote)
+                    .foregroundStyle(Self.ink)
             }
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color(white: 0.9, opacity: 0.85))
+                    .frame(width: 72, height: 22)
+                    .rotationEffect(.degrees(3))
+                    .offset(y: -11)
+            }
+            .frame(minWidth: 190, minHeight: 160)
+            .rotationEffect(.degrees(peeled ? 7 : -2.4))
+            .offset(y: peeled ? 48 : 0)
+            .opacity(peeled ? 0 : 1)
             .allowsHitTesting(false)
     }
 }
