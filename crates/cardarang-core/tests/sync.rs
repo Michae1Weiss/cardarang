@@ -78,13 +78,13 @@ fn assert_converged(a: &Collection, b: &Collection) {
 #[test]
 fn card_added_on_laptop_appears_on_phone() {
     let (mut server, mut laptop, mut phone) = setup();
-    let deck = laptop.create_deck("Japanese", None, at(MORNING)).unwrap();
-    laptop.add_card(&deck, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
+    let deck = laptop.create_deck("German", None, at(MORNING)).unwrap();
+    laptop.add_card(&deck, &Side::text("die Katze"), &Side::text("the cat"), at(MORNING)).unwrap();
 
     assert_eq!(laptop.sync(&mut server).unwrap().pushed, 2);
     phone.sync(&mut server).unwrap();
 
-    assert_eq!(phone.next_card(None, at(MORNING)).unwrap().unwrap().front.text, "猫");
+    assert_eq!(phone.next_card(None, at(MORNING)).unwrap().unwrap().front.text, "die Katze");
     assert_converged(&laptop, &phone);
 }
 
@@ -167,8 +167,8 @@ fn deletion_propagates() {
 fn nested_decks_sync_in_any_order() {
     let (mut server, mut laptop, mut phone) = setup();
     let parent = laptop.create_deck("Languages", None, at(MORNING)).unwrap();
-    let child = laptop.create_deck("Japanese", Some(&parent), at(MORNING)).unwrap();
-    laptop.add_card(&child, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
+    let child = laptop.create_deck("German", Some(&parent), at(MORNING)).unwrap();
+    laptop.add_card(&child, &Side::text("die Katze"), &Side::text("the cat"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 

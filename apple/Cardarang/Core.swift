@@ -93,8 +93,13 @@ final class Library {
     }
 
     func start() async {
-        if Debug.seed {
+        if let seed = Debug.seed {
             _ = await run { collection in
+                if seed == "replace" {
+                    for deck in try collection.decks() where deck.parent == nil {
+                        try collection.deleteDeck(id: deck.id, now: .current)
+                    }
+                }
                 if try collection.decks().isEmpty {
                     try Debug.seedSampleDecks(collection)
                 }

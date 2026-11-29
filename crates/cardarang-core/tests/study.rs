@@ -13,13 +13,13 @@ fn at(ms: i64) -> Now {
 #[test]
 fn new_card_is_studied_then_disappears_when_known() {
     let mut col = Collection::open_in_memory().unwrap();
-    let deck = col.create_deck("Japanese", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, &Side::text("ありがとう"), &Side::text("Thank you"), at(MORNING)).unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("danke"), &Side::text("thank you"), at(MORNING)).unwrap();
 
     assert_eq!(col.study_counts(None, at(MORNING)).unwrap(), StudyCounts { due: 0, new: 1 });
     let shown = col.next_card(None, at(MORNING)).unwrap().unwrap();
     assert_eq!(shown.id, card);
-    assert_eq!(shown.back.text, "Thank you");
+    assert_eq!(shown.back.text, "thank you");
 
     col.answer(&card, Answer::Knew, at(MORNING)).unwrap();
     assert_eq!(col.next_card(None, at(MORNING + MINUTE)).unwrap(), None);
@@ -29,8 +29,8 @@ fn new_card_is_studied_then_disappears_when_known() {
 #[test]
 fn forgotten_card_comes_back_in_the_same_session() {
     let mut col = Collection::open_in_memory().unwrap();
-    let deck = col.create_deck("Japanese", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, &Side::text("すみません"), &Side::text("Excuse me"), at(MORNING)).unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Entschuldigung"), &Side::text("excuse me"), at(MORNING)).unwrap();
 
     col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
     let again = col.next_card(None, at(MORNING + 1000)).unwrap().unwrap();
@@ -41,8 +41,8 @@ fn forgotten_card_comes_back_in_the_same_session() {
 #[test]
 fn a_card_known_after_a_lapse_waits_for_its_due_time() {
     let mut col = Collection::open_in_memory().unwrap();
-    let deck = col.create_deck("Japanese", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, &Side::text("ありがとう"), &Side::text("Thank you"), at(MORNING)).unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("danke"), &Side::text("thank you"), at(MORNING)).unwrap();
 
     col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
     assert_eq!(col.next_card(None, at(MORNING + 15_000)).unwrap().unwrap().id, card);
@@ -134,9 +134,9 @@ fn nothing_is_underneath_the_last_new_card_of_the_day() {
 fn studying_a_deck_includes_its_sub_decks_only() {
     let mut col = Collection::open_in_memory().unwrap();
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();
-    let ja = col.create_deck("Japanese", Some(&lang), at(MORNING)).unwrap();
+    let de = col.create_deck("German", Some(&lang), at(MORNING)).unwrap();
     let other = col.create_deck("Other", None, at(MORNING)).unwrap();
-    let nested = col.add_card(&ja, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
+    let nested = col.add_card(&de, &Side::text("die Katze"), &Side::text("the cat"), at(MORNING)).unwrap();
     col.add_card(&other, &Side::text("elsewhere"), &Side::text("x"), at(MORNING)).unwrap();
 
     assert_eq!(col.study_counts(Some(&lang), at(MORNING)).unwrap().new, 1);
@@ -219,9 +219,9 @@ fn collection_persists_to_disk() {
 fn deleting_a_deck_removes_sub_decks_and_cards() {
     let mut col = Collection::open_in_memory().unwrap();
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();
-    let ja = col.create_deck("Japanese", Some(&lang), at(MORNING)).unwrap();
+    let de = col.create_deck("German", Some(&lang), at(MORNING)).unwrap();
     let keep = col.create_deck("Keep", None, at(MORNING)).unwrap();
-    col.add_card(&ja, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
+    col.add_card(&de, &Side::text("die Katze"), &Side::text("the cat"), at(MORNING)).unwrap();
     col.add_card(&keep, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     assert_eq!(col.card_count(None).unwrap(), 2);
     assert_eq!(col.card_count(Some(&lang)).unwrap(), 1);

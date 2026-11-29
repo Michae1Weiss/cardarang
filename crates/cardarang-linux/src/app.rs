@@ -34,7 +34,7 @@ impl App {
         }
     }
 
-    /// Every deck labelled with its full path, e.g. "Languages / Japanese".
+    /// Every deck labelled with its full path, e.g. "Languages / German".
     pub fn deck_paths(&self) -> Vec<(DeckId, String)> {
         let decks = self.col.borrow().decks().unwrap_or_default();
         let path = |deck: &Deck| {

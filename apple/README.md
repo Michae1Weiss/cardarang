@@ -68,6 +68,7 @@ simulator with a `SIMCTL_CHILD_` prefix and to the iPhone with `--environment-va
 | Variable | Effect |
 |---|---|
 | `CARDARANG_SEED=1` | fills a collection without decks with the sample decks |
+| `CARDARANG_SEED=replace` | deletes every deck, then seeds the sample decks |
 | `CARDARANG_DATA=<path>` | opens that collection instead of the App Group's |
 | `CARDARANG_OPEN=study` | starts in a session |
 | `CARDARANG_REVEAL=1` | uncovers the first card |
