@@ -131,8 +131,8 @@ fn render(
         let rows = list();
         for card in cards {
             let row = adw::ActionRow::builder()
-                .title(&card.front)
-                .subtitle(&card.back)
+                .title(&card.front.text)
+                .subtitle(&card.back.text)
                 .use_markup(false)
                 .activatable(true)
                 .build();

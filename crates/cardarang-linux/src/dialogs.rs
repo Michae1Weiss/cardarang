@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
-use cardarang_core::{Card, Deck, DeckId};
+use cardarang_core::{Card, Deck, DeckId, Side};
 use gtk::glib;
 
 use crate::app::{App, now};
@@ -97,8 +97,8 @@ pub fn delete_deck(ctx: &Rc<App>, deck: &Deck) {
 }
 
 pub fn edit_card(ctx: &Rc<App>, card: &Card) {
-    let front = gtk::Entry::builder().text(&card.front).placeholder_text("Front").build();
-    let back = gtk::Entry::builder().text(&card.back).placeholder_text("Back").activates_default(true).build();
+    let front = gtk::Entry::builder().text(&card.front.text).placeholder_text("Front").build();
+    let back = gtk::Entry::builder().text(&card.back.text).placeholder_text("Back").activates_default(true).build();
     front.connect_activate(glib::clone!(
         #[weak]
         back,
@@ -119,6 +119,7 @@ pub fn edit_card(ctx: &Rc<App>, card: &Card) {
     dialog.set_extra_child(Some(&fields));
 
     let id = card.id.clone();
+    let media = (card.front.media.clone(), card.back.media.clone());
     dialog.connect_response(
         None,
         glib::clone!(
@@ -131,7 +132,12 @@ pub fn edit_card(ctx: &Rc<App>, card: &Card) {
             move |_, response| {
                 let col = ctx.col.borrow();
                 let result = match response {
-                    "save" => col.update_card(&id, &front.text(), &back.text(), now()),
+                    "save" => {
+                        // The entries edit only the text; the card keeps its media.
+                        let front = Side { text: front.text().into(), media: media.0.clone() };
+                        let back = Side { text: back.text().into(), media: media.1.clone() };
+                        col.update_card(&id, &front, &back, now())
+                    }
                     "delete" => col.delete_card(&id, now()),
                     _ => return,
                 };

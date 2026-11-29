@@ -1,5 +1,5 @@
 use cardarang_core::{
-    Answer, Card, ChangeSet, Collection, Now, Pull, Result, StudyCounts, SyncServer,
+    Answer, Card, ChangeSet, Collection, MediaId, Now, Pull, Result, Side, StudyCounts, SyncServer,
 };
 
 const CET: i32 = 3600;
@@ -23,7 +23,28 @@ impl SyncServer for Server {
     fn push(&mut self, changes: ChangeSet) -> Result<()> {
         self.0.accept_push(&changes).map(|_| ())
     }
+
+    fn missing_media(&mut self, ids: &[MediaId]) -> Result<Vec<MediaId>> {
+        Ok(self.0.missing_media_files(ids))
+    }
+
+    fn upload_media(&mut self, id: &MediaId, bytes: &[u8]) -> Result<()> {
+        self.0.store_media_file(id, bytes)
+    }
+
+    fn download_media(&mut self, id: &MediaId) -> Result<Vec<u8>> {
+        self.0.media_bytes(id)
+    }
 }
+
+/// One transparent pixel.
+const PIXEL_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
 
 fn setup() -> (Server, Collection, Collection) {
     (
@@ -58,12 +79,12 @@ fn assert_converged(a: &Collection, b: &Collection) {
 fn card_added_on_laptop_appears_on_phone() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("Japanese", None, at(MORNING)).unwrap();
-    laptop.add_card(&deck, "猫", "cat", at(MORNING)).unwrap();
+    laptop.add_card(&deck, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
 
     assert_eq!(laptop.sync(&mut server).unwrap().pushed, 2);
     phone.sync(&mut server).unwrap();
 
-    assert_eq!(phone.next_card(None, at(MORNING)).unwrap().unwrap().front, "猫");
+    assert_eq!(phone.next_card(None, at(MORNING)).unwrap().unwrap().front.text, "猫");
     assert_converged(&laptop, &phone);
 }
 
@@ -71,7 +92,7 @@ fn card_added_on_laptop_appears_on_phone() {
 fn offline_reviews_on_two_devices_both_count() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
-    let card = laptop.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 
@@ -92,18 +113,18 @@ fn offline_reviews_on_two_devices_both_count() {
 fn later_edit_wins_everywhere() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
-    let card = laptop.add_card(&deck, "Q", "old", at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("Q"), &Side::text("old"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 
-    phone.update_card(&card, "Q", "phone", at(MORNING + 2 * MINUTE)).unwrap();
-    laptop.update_card(&card, "Q", "laptop", at(MORNING + MINUTE)).unwrap();
+    phone.update_card(&card, &Side::text("Q"), &Side::text("phone"), at(MORNING + 2 * MINUTE)).unwrap();
+    laptop.update_card(&card, &Side::text("Q"), &Side::text("laptop"), at(MORNING + MINUTE)).unwrap();
     // The laptop syncs last, but its edit is older and must not win.
     phone.sync(&mut server).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 
-    assert_eq!(laptop.card(&card).unwrap().back, "phone");
+    assert_eq!(laptop.card(&card).unwrap().back.text, "phone");
     assert_converged(&laptop, &phone);
 }
 
@@ -111,13 +132,13 @@ fn later_edit_wins_everywhere() {
 fn simultaneous_edits_converge() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
-    let card = laptop.add_card(&deck, "Q", "old", at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("Q"), &Side::text("old"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 
     let same_instant = at(MORNING + MINUTE);
-    laptop.update_card(&card, "Q", "laptop", same_instant).unwrap();
-    phone.update_card(&card, "Q", "phone", same_instant).unwrap();
+    laptop.update_card(&card, &Side::text("Q"), &Side::text("laptop"), same_instant).unwrap();
+    phone.update_card(&card, &Side::text("Q"), &Side::text("phone"), same_instant).unwrap();
     for _ in 0..2 {
         laptop.sync(&mut server).unwrap();
         phone.sync(&mut server).unwrap();
@@ -130,7 +151,7 @@ fn simultaneous_edits_converge() {
 fn deletion_propagates() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
-    let card = laptop.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 
@@ -147,7 +168,7 @@ fn nested_decks_sync_in_any_order() {
     let (mut server, mut laptop, mut phone) = setup();
     let parent = laptop.create_deck("Languages", None, at(MORNING)).unwrap();
     let child = laptop.create_deck("Japanese", Some(&parent), at(MORNING)).unwrap();
-    laptop.add_card(&child, "猫", "cat", at(MORNING)).unwrap();
+    laptop.add_card(&child, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
     phone.sync(&mut server).unwrap();
 
@@ -158,7 +179,7 @@ fn nested_decks_sync_in_any_order() {
 fn nothing_is_pushed_twice() {
     let (mut server, mut laptop, _) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
-    laptop.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    laptop.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
 
     assert_eq!(laptop.sync(&mut server).unwrap().pushed, 0);
@@ -166,15 +187,66 @@ fn nothing_is_pushed_twice() {
 }
 
 #[test]
-fn synced_reviews_cannot_be_undone() {
-    let (mut server, mut laptop, _) = setup();
+fn an_undo_after_a_sync_reaches_every_device() {
+    let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
-    let card = laptop.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     laptop.answer(&card, Answer::Knew, at(MORNING)).unwrap();
     laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+    assert_eq!(phone.study_counts(None, at(MORNING)).unwrap().total(), 0);
 
-    assert_eq!(laptop.undo_last_review().unwrap(), None);
-    assert_converged(&laptop, &server.0);
+    assert_eq!(laptop.undo_last_review(at(MORNING + MINUTE)).unwrap(), Some(card));
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+    assert_eq!(phone.study_counts(None, at(MORNING)).unwrap(), StudyCounts { due: 0, new: 1 });
+    assert_converged(&laptop, &phone);
+}
+
+#[test]
+fn a_grade_changed_on_two_devices_settles_on_the_later_change() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
+    let slot = laptop.answer(&card, Answer::Knew, at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    // Offline, both change the same answer; the phone does it later.
+    laptop.regrade(&slot, Some(Answer::Forgot), at(MORNING + MINUTE)).unwrap();
+    phone.regrade(&slot, Some(Answer::Knew), at(MORNING + 2 * MINUTE)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+    laptop.sync(&mut server).unwrap();
+
+    assert_eq!(laptop.review_slot(&slot).unwrap().answer, Some(Answer::Knew));
+    assert_converged(&laptop, &phone);
+}
+
+#[test]
+fn a_picture_travels_with_its_card() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = laptop.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let front = Side { text: String::new(), media: vec![picture.clone()] };
+    laptop.add_card(&deck, &front, &Side::text("a pixel"), at(MORNING)).unwrap();
+
+    let sent = laptop.sync(&mut server).unwrap();
+    assert_eq!((sent.files_uploaded, sent.pushed), (1, 3));
+    let received = phone.sync(&mut server).unwrap();
+    assert_eq!((received.files_downloaded, received.files_missing), (1, 0));
+
+    assert_eq!(phone.media_bytes(&picture).unwrap(), PIXEL_PNG);
+    assert_eq!(phone.next_card(None, at(MORNING)).unwrap().unwrap().front.media, vec![picture]);
+    assert_eq!(laptop.sync(&mut server).unwrap().files_uploaded, 0);
+    assert_converged(&laptop, &phone);
+}
+
+#[test]
+fn a_file_that_does_not_match_its_id_is_refused() {
+    let (server, _, _) = setup();
+    let id = MediaId::of(b"something else");
+    assert!(server.0.store_media_file(&id, PIXEL_PNG).is_err());
 }
 
 #[test]
@@ -182,8 +254,8 @@ fn cards_created_on_the_server_reach_clients() {
     // How cards added through MCP will arrive on devices.
     let (mut server, mut laptop, _) = setup();
     let deck = server.0.create_deck("From Claude", None, at(MORNING)).unwrap();
-    server.0.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    server.0.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
 
     laptop.sync(&mut server).unwrap();
-    assert_eq!(laptop.next_card(None, at(MORNING)).unwrap().unwrap().front, "Q");
+    assert_eq!(laptop.next_card(None, at(MORNING)).unwrap().unwrap().front.text, "Q");
 }

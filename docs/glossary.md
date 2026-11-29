@@ -5,9 +5,15 @@ The project's terms. Code uses the same words (snake case), so a term can be sea
 **card**
 : A front and a back in one deck. Its id is a UUID v7.
 
+**side** (`Side`)
+: The front or the back of a card: Markdown text and an ordered list of media (ADR 0007).
+
+**medium** (`Media`, `MediaId`)
+: An image, audio or video file, named by the SHA-256 of its bytes and never changed.
+
 **draft**
-: A card with a front but no back yet: captured quickly, explained later. Not studied until it
-  has a back.
+: A card whose back has no text and no media yet: captured quickly, explained later. Not
+  studied until it has a back.
 
 **deck**
 : A named group of cards. Decks nest: a deck's **scope** is the deck and every deck beneath it;
@@ -16,6 +22,10 @@ The project's terms. Code uses the same words (snake case), so a term can be sea
 **review**
 : One answer to one card: the grade, when, and the UTC offset at the time. Reviews are the
   record everything else is derived from (ADR 0002).
+
+**slot** (`ReviewId`)
+: One answer and its later changes: every review row of a slot shares the id of the first. The
+  newest row counts; a row without a grade undoes the answer.
 
 **grade** (`Answer`)
 : `Knew` (swipe right) or `Forgot` (swipe left), FSRS grades 3 and 1 (ADR 0004).

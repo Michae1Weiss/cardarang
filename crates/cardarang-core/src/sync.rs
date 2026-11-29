@@ -1,25 +1,28 @@
 //! Sync: the client's `sync`, the server's `changes_since` / `accept_push`, and the merge
-//! both sides share. No I/O: the transport is behind [`SyncServer`].
-//! Rules: docs/adr/0003-offline-first-sync.md
+//! both sides share. Rows travel in a [`ChangeSet`], media files apart by their hash. No I/O:
+//! the transport is behind [`SyncServer`].
+//! Rules: docs/adr/0003-offline-first-sync.md, docs/adr/0007-content-model.md
 
 use std::collections::BTreeSet;
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::collection::{CardId, Collection, PENDING, reviews_of, store_schedule};
-use crate::Result;
+use crate::collection::{CardId, Collection, PENDING, media_list_from_db, reviews_of, store_schedule};
+use crate::media::{Media, MediaId};
+use crate::{Error, Result};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeSet {
     pub decks: Vec<DeckRow>,
     pub cards: Vec<CardRow>,
     pub reviews: Vec<ReviewRow>,
+    pub media: Vec<MediaRow>,
 }
 
 impl ChangeSet {
     pub fn len(&self) -> usize {
-        self.decks.len() + self.cards.len() + self.reviews.len()
+        self.decks.len() + self.cards.len() + self.reviews.len() + self.media.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -41,7 +44,9 @@ pub struct CardRow {
     pub id: String,
     pub deck_id: String,
     pub front: String,
+    pub front_media: Vec<String>,
     pub back: String,
+    pub back_media: Vec<String>,
     pub created_ms: i64,
     pub modified_ms: i64,
     pub deleted: bool,
@@ -50,10 +55,26 @@ pub struct CardRow {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewRow {
     pub id: String,
+    pub slot: String,
     pub card_id: String,
-    pub answer: i64,
+    /// `None` undoes the slot's answer.
+    pub answer: Option<i64>,
     pub reviewed_ms: i64,
     pub utc_offset_secs: i32,
+    pub created_ms: i64,
+}
+
+/// A medium's description; its bytes travel through [`SyncServer::upload_media`] and
+/// [`SyncServer::download_media`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaRow {
+    pub id: String,
+    pub kind: String,
+    pub mime: String,
+    pub size: i64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub created_ms: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,33 +87,64 @@ pub struct Pull {
 pub trait SyncServer {
     fn pull(&mut self, since_usn: i64) -> Result<Pull>;
     fn push(&mut self, changes: ChangeSet) -> Result<()>;
+    /// The subset of `ids` whose files the server does not have.
+    fn missing_media(&mut self, ids: &[MediaId]) -> Result<Vec<MediaId>>;
+    fn upload_media(&mut self, id: &MediaId, bytes: &[u8]) -> Result<()>;
+    /// # Errors
+    /// [`Error::NotFound`] when the server has no file for `id`.
+    fn download_media(&mut self, id: &MediaId) -> Result<Vec<u8>>;
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncReport {
     pub pulled: usize,
     pub pushed: usize,
+    pub files_downloaded: usize,
+    pub files_uploaded: usize,
+    /// Files this device knows of but neither has nor could download; tried again next time.
+    pub files_missing: usize,
 }
 
 const LAST_PULL: &str = "last_pull_usn";
 const SERVER_USN: &str = "server_usn";
+const TABLES: [&str; 4] = ["decks", "cards", "reviews", "media"];
 
 impl Collection {
-    /// Pulls remote changes, merges them, then pushes local ones. Pulling
-    /// first means a stale local edit can't overwrite a newer remote one on
-    /// the server without first losing the merge here.
+    /// Pulls remote changes, merges them, fetches the files they need, then uploads local
+    /// files and pushes local rows. Pulling first means a stale local edit can't overwrite a
+    /// newer remote one on the server without first losing the merge here; files go up before
+    /// the rows that name them, so no other device ever pulls a row whose file is missing.
     pub fn sync(&mut self, server: &mut impl SyncServer) -> Result<SyncReport> {
+        let mut report = SyncReport::default();
         let pull = server.pull(self.meta(LAST_PULL)?.unwrap_or(0))?;
         self.merge(&pull.changes, pull.usn)?;
         self.set_meta(LAST_PULL, pull.usn)?;
+        report.pulled = pull.changes.len();
+
+        for id in self.media_without_files()? {
+            match server.download_media(&id) {
+                Ok(bytes) => {
+                    self.store_media_file(&id, &bytes)?;
+                    report.files_downloaded += 1;
+                }
+                Err(Error::NotFound) => report.files_missing += 1,
+                Err(e) => return Err(e),
+            }
+        }
 
         let pending = self.pending_changes()?;
-        let pushed = pending.len();
+        let ids: Vec<MediaId> =
+            pending.media.iter().map(|m| MediaId::parse(&m.id)).collect::<Result<_>>()?;
+        for id in server.missing_media(&ids)? {
+            server.upload_media(&id, &self.media.read(&id)?)?;
+            report.files_uploaded += 1;
+        }
+        report.pushed = pending.len();
         if !pending.is_empty() {
             server.push(pending)?;
             self.mark_pushed()?;
         }
-        Ok(SyncReport { pulled: pull.changes.len(), pushed })
+        Ok(report)
     }
 
     /// Server side: everything changed after `since_usn`.
@@ -101,7 +153,7 @@ impl Collection {
         // pending; give them a usn so clients can pull them.
         if !self.pending_changes()?.is_empty() {
             let usn = self.next_server_usn()?;
-            for table in ["decks", "cards", "reviews"] {
+            for table in TABLES {
                 self.db.execute(
                     &format!("UPDATE {table} SET usn = ?1 WHERE usn = ?2"),
                     params![usn, PENDING],
@@ -121,12 +173,36 @@ impl Collection {
         Ok(usn)
     }
 
+    /// Server side: the subset of `ids` without a file here.
+    pub fn missing_media_files(&self, ids: &[MediaId]) -> Vec<MediaId> {
+        ids.iter().filter(|id| !self.media.has(id)).cloned().collect()
+    }
+
+    /// Stores a file received from another device, after checking it is the file its id
+    /// names and in an accepted format.
+    pub fn store_media_file(&self, id: &MediaId, bytes: &[u8]) -> Result<()> {
+        if Media::inspect(bytes)?.id != *id {
+            return Err(Error::CorruptMedia);
+        }
+        self.media.write(id, bytes)
+    }
+
     pub fn pending_changes(&self) -> Result<ChangeSet> {
         self.rows_where("usn = ?1", PENDING)
     }
 
+    fn media_without_files(&self) -> Result<Vec<MediaId>> {
+        let ids: Vec<String> = self
+            .db
+            .prepare("SELECT id FROM media ORDER BY id")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let ids: Vec<MediaId> = ids.iter().map(|id| MediaId::parse(id)).collect::<Result<_>>()?;
+        Ok(ids.into_iter().filter(|id| !self.media.has(id)).collect())
+    }
+
     fn mark_pushed(&self) -> Result<()> {
-        for table in ["decks", "cards", "reviews"] {
+        for table in TABLES {
             self.db
                 .execute(&format!("UPDATE {table} SET usn = 0 WHERE usn = ?1"), [PENDING])?;
         }
@@ -136,9 +212,27 @@ impl Collection {
     /// Applies remote rows, stamping the ones that win with `usn`. Local
     /// pending rows that lose are overwritten and so are never pushed.
     fn merge(&mut self, changes: &ChangeSet, usn: i64) -> Result<()> {
+        for card in &changes.cards {
+            for id in card.front_media.iter().chain(&card.back_media) {
+                MediaId::parse(id)?;
+            }
+        }
+        for media in &changes.media {
+            MediaId::parse(&media.id)?;
+        }
+
         let tx = self.db.transaction()?;
         // Rows may arrive child-before-parent; check references at commit.
         tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+
+        // Media rows describe immutable files: the first copy is as good as any.
+        for m in &changes.media {
+            tx.execute(
+                "INSERT OR IGNORE INTO media (id, kind, mime, size, width, height, created_ms, usn)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![m.id, m.kind, m.mime, m.size, m.width, m.height, m.created_ms, usn],
+            )?;
+        }
 
         for deck in &changes.decks {
             let local: Option<DeckRow> = tx
@@ -162,23 +256,26 @@ impl Collection {
         for card in &changes.cards {
             let local: Option<CardRow> = tx
                 .query_row(
-                    "SELECT id, deck_id, front, back, created_ms, modified_ms, deleted
-                     FROM cards WHERE id = ?1",
+                    &format!("SELECT {CARD_ROW_COLUMNS} FROM cards WHERE id = ?1"),
                     [&card.id],
                     card_row_from_row,
                 )
                 .optional()?;
             if local.is_none_or(|l| card_key(card) > card_key(&l)) {
                 tx.execute(
-                    "INSERT INTO cards (id, deck_id, front, back, created_ms, modified_ms, deleted, usn)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                     ON CONFLICT(id) DO UPDATE SET deck_id = ?2, front = ?3, back = ?4,
-                         created_ms = ?5, modified_ms = ?6, deleted = ?7, usn = ?8",
+                    "INSERT INTO cards (id, deck_id, front, front_media, back, back_media,
+                                        created_ms, modified_ms, deleted, usn)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                     ON CONFLICT(id) DO UPDATE SET deck_id = ?2, front = ?3, front_media = ?4,
+                         back = ?5, back_media = ?6, created_ms = ?7, modified_ms = ?8,
+                         deleted = ?9, usn = ?10",
                     params![
                         card.id,
                         card.deck_id,
                         card.front,
+                        json_list(&card.front_media),
                         card.back,
+                        json_list(&card.back_media),
                         card.created_ms,
                         card.modified_ms,
                         card.deleted,
@@ -191,14 +288,17 @@ impl Collection {
         let mut touched = BTreeSet::new();
         for review in &changes.reviews {
             let inserted = tx.execute(
-                "INSERT OR IGNORE INTO reviews (id, card_id, answer, reviewed_ms, utc_offset_secs, usn)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT OR IGNORE INTO reviews
+                     (id, slot, card_id, answer, reviewed_ms, utc_offset_secs, created_ms, usn)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     review.id,
+                    review.slot,
                     review.card_id,
                     review.answer,
                     review.reviewed_ms,
                     review.utc_offset_secs,
+                    review.created_ms,
                     usn
                 ],
             )?;
@@ -225,29 +325,45 @@ impl Collection {
             .collect::<rusqlite::Result<_>>()?;
         let cards = self
             .db
-            .prepare(&format!(
-                "SELECT id, deck_id, front, back, created_ms, modified_ms, deleted
-                 FROM cards WHERE {condition}"
-            ))?
+            .prepare(&format!("SELECT {CARD_ROW_COLUMNS} FROM cards WHERE {condition}"))?
             .query_map([value], card_row_from_row)?
             .collect::<rusqlite::Result<_>>()?;
         let reviews = self
             .db
             .prepare(&format!(
-                "SELECT id, card_id, answer, reviewed_ms, utc_offset_secs
+                "SELECT id, slot, card_id, answer, reviewed_ms, utc_offset_secs, created_ms
                  FROM reviews WHERE {condition}"
             ))?
             .query_map([value], |r| {
                 Ok(ReviewRow {
                     id: r.get(0)?,
-                    card_id: r.get(1)?,
-                    answer: r.get(2)?,
-                    reviewed_ms: r.get(3)?,
-                    utc_offset_secs: r.get(4)?,
+                    slot: r.get(1)?,
+                    card_id: r.get(2)?,
+                    answer: r.get(3)?,
+                    reviewed_ms: r.get(4)?,
+                    utc_offset_secs: r.get(5)?,
+                    created_ms: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(ChangeSet { decks, cards, reviews })
+        let media = self
+            .db
+            .prepare(&format!(
+                "SELECT id, kind, mime, size, width, height, created_ms FROM media WHERE {condition}"
+            ))?
+            .query_map([value], |r| {
+                Ok(MediaRow {
+                    id: r.get(0)?,
+                    kind: r.get(1)?,
+                    mime: r.get(2)?,
+                    size: r.get(3)?,
+                    width: r.get(4)?,
+                    height: r.get(5)?,
+                    created_ms: r.get(6)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ChangeSet { decks, cards, reviews, media })
     }
 
     fn next_server_usn(&self) -> Result<i64> {
@@ -273,14 +389,22 @@ impl Collection {
     }
 }
 
+const CARD_ROW_COLUMNS: &str =
+    "id, deck_id, front, front_media, back, back_media, created_ms, modified_ms, deleted";
+
 /// Last-writer-wins ordering. Ties on `modified_ms` fall back to the row's
 /// content so that every device picks the same winner and none diverge.
 fn deck_key(d: &DeckRow) -> (i64, bool, &str, Option<&str>) {
     (d.modified_ms, d.deleted, &d.name, d.parent_id.as_deref())
 }
 
-fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str) {
-    (c.modified_ms, c.deleted, &c.front, &c.back, &c.deck_id)
+#[allow(clippy::type_complexity)]
+fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String]) {
+    (c.modified_ms, c.deleted, &c.front, &c.back, &c.deck_id, &c.front_media, &c.back_media)
+}
+
+fn json_list(ids: &[String]) -> String {
+    serde_json::to_string(ids).expect("a list of strings serialises")
 }
 
 fn deck_from_row(r: &rusqlite::Row) -> rusqlite::Result<DeckRow> {
@@ -294,13 +418,18 @@ fn deck_from_row(r: &rusqlite::Row) -> rusqlite::Result<DeckRow> {
 }
 
 fn card_row_from_row(r: &rusqlite::Row) -> rusqlite::Result<CardRow> {
+    let ids = |json: String| -> rusqlite::Result<Vec<String>> {
+        Ok(media_list_from_db(&json)?.iter().map(|id| id.as_str().to_owned()).collect())
+    };
     Ok(CardRow {
         id: r.get(0)?,
         deck_id: r.get(1)?,
         front: r.get(2)?,
-        back: r.get(3)?,
-        created_ms: r.get(4)?,
-        modified_ms: r.get(5)?,
-        deleted: r.get(6)?,
+        front_media: ids(r.get(3)?)?,
+        back: r.get(4)?,
+        back_media: ids(r.get(5)?)?,
+        created_ms: r.get(6)?,
+        modified_ms: r.get(7)?,
+        deleted: r.get(8)?,
     })
 }

@@ -1,14 +1,19 @@
-//! Platform-independent core of the flashcard app: decks, cards, FSRS
-//! scheduling and storage. Native front ends call into this and only draw.
+//! Platform-independent core of the flashcard app: decks, cards, media, FSRS scheduling,
+//! storage and sync. Native front ends call into this and only draw.
 
 mod collection;
+mod markdown;
+mod media;
 mod schedule;
+mod schema;
 mod sync;
 mod time;
 
-pub use collection::{Card, CardId, Collection, Deck, DeckId, StudyCounts};
+pub use collection::{Card, CardId, Collection, Deck, DeckId, ReviewId, ReviewSlot, Side, StudyCounts};
+pub use markdown::{Block, ListMarker, RichText, Span, Style};
+pub use media::{MAX_MEDIA_BYTES, Media, MediaId, MediaKind};
 pub use schedule::{Answer, Review, Schedule, Scheduler};
-pub use sync::{CardRow, ChangeSet, DeckRow, Pull, ReviewRow, SyncReport, SyncServer};
+pub use sync::{CardRow, ChangeSet, DeckRow, MediaRow, Pull, ReviewRow, SyncReport, SyncServer};
 pub use time::Now;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,8 +22,22 @@ pub enum Error {
     Empty(&'static str),
     #[error("not found")]
     NotFound,
+    #[error("unknown media {0}")]
+    UnknownMedia(String),
+    #[error("not a media id: {0:?}")]
+    InvalidMediaId(String),
+    #[error("unsupported media format")]
+    UnsupportedMedia,
+    #[error("media file of {0} bytes is larger than the limit")]
+    MediaTooLarge(usize),
+    #[error("media file does not match its id")]
+    CorruptMedia,
+    #[error("the collection was written by a newer version of the app (schema {0})")]
+    NewerCollection(i32),
     #[error(transparent)]
     Database(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
     #[error("scheduler: {0:?}")]
     Scheduler(fsrs::FSRSError),
 }

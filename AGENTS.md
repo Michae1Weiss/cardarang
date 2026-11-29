@@ -23,7 +23,7 @@ Each kind of information has one home ([ADR 0005](docs/adr/0005-one-home-per-kin
 
 | Path | What |
 |---|---|
-| `crates/cardarang-core/` | the core: `collection.rs` (schema, decks, cards, study order), `schedule.rs` (FSRS), `sync.rs`, `time.rs` (study day); tests in `tests/` |
+| `crates/cardarang-core/` | the core: `collection.rs` (decks, cards, media, answers, study order), `schema.rs` (tables and migrations), `markdown.rs` (card text), `media.rs` (file formats and storage), `schedule.rs` (FSRS), `sync.rs`, `time.rs` (study day); tests in `tests/` |
 | `crates/cardarang-linux/` | the GTK app, binary `cardarang`: `home.rs`, `deck_page.rs`, `study.rs` (+ `card_stage.rs`), `add_cards.rs`, `dialogs.rs`, `style.css` |
 
 ## Build, run, test

@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use cardarang_core::DeckId;
+use cardarang_core::{DeckId, Side};
 use gtk::glib;
 
 use crate::app::{App, now, plural};
@@ -77,7 +77,7 @@ pub fn open(ctx: &Rc<App>, deck: Option<DeckId>) {
         picker,
         move |back| {
             let (deck, _) = &decks[picker.selected() as usize];
-            let result = ctx.col.borrow().add_card(deck, &front.text(), &back.text(), now());
+            let result = ctx.col.borrow().add_card(deck, &Side::text(front.text()), &Side::text(back.text()), now());
             match result {
                 Ok(_) => {
                     ctx.last_deck.replace(Some(deck.clone()));

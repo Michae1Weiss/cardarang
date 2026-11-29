@@ -1,4 +1,4 @@
-use cardarang_core::{Answer, Collection, Error, Now, StudyCounts};
+use cardarang_core::{Answer, Collection, Error, MediaId, Now, Side, StudyCounts};
 
 const CET: i32 = 3600;
 const MINUTE: i64 = 60_000;
@@ -14,12 +14,12 @@ fn at(ms: i64) -> Now {
 fn new_card_is_studied_then_disappears_when_known() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("Japanese", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "ありがとう", "Thank you", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("ありがとう"), &Side::text("Thank you"), at(MORNING)).unwrap();
 
     assert_eq!(col.study_counts(None, at(MORNING)).unwrap(), StudyCounts { due: 0, new: 1 });
     let shown = col.next_card(None, at(MORNING)).unwrap().unwrap();
     assert_eq!(shown.id, card);
-    assert_eq!(shown.back, "Thank you");
+    assert_eq!(shown.back.text, "Thank you");
 
     col.answer(&card, Answer::Knew, at(MORNING)).unwrap();
     assert_eq!(col.next_card(None, at(MORNING + MINUTE)).unwrap(), None);
@@ -30,7 +30,7 @@ fn new_card_is_studied_then_disappears_when_known() {
 fn forgotten_card_comes_back_in_the_same_session() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("Japanese", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "すみません", "Excuse me", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("すみません"), &Side::text("Excuse me"), at(MORNING)).unwrap();
 
     col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
     let again = col.next_card(None, at(MORNING + 1000)).unwrap().unwrap();
@@ -42,7 +42,7 @@ fn forgotten_card_comes_back_in_the_same_session() {
 fn known_card_is_due_again_on_a_later_day() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("Facts", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     col.answer(&card, Answer::Knew, at(MORNING)).unwrap();
 
     let next = (1..60)
@@ -58,8 +58,8 @@ fn new_cards_are_limited_per_day_across_decks() {
     let a = col.create_deck("A", None, at(MORNING)).unwrap();
     let b = col.create_deck("B", None, at(MORNING)).unwrap();
     for i in 0..15 {
-        col.add_card(&a, &format!("a{i}"), "x", at(MORNING)).unwrap();
-        col.add_card(&b, &format!("b{i}"), "x", at(MORNING)).unwrap();
+        col.add_card(&a, &Side::text(format!("a{i}")), &Side::text("x"), at(MORNING)).unwrap();
+        col.add_card(&b, &Side::text(format!("b{i}")), &Side::text("x"), at(MORNING)).unwrap();
     }
     assert_eq!(col.study_counts(None, at(MORNING)).unwrap().new, 20);
 
@@ -79,8 +79,8 @@ fn studying_a_deck_includes_its_sub_decks_only() {
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();
     let ja = col.create_deck("Japanese", Some(&lang), at(MORNING)).unwrap();
     let other = col.create_deck("Other", None, at(MORNING)).unwrap();
-    let nested = col.add_card(&ja, "猫", "cat", at(MORNING)).unwrap();
-    col.add_card(&other, "elsewhere", "x", at(MORNING)).unwrap();
+    let nested = col.add_card(&ja, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
+    col.add_card(&other, &Side::text("elsewhere"), &Side::text("x"), at(MORNING)).unwrap();
 
     assert_eq!(col.study_counts(Some(&lang), at(MORNING)).unwrap().new, 1);
     let shown = col.next_card(Some(&lang), at(MORNING)).unwrap().unwrap();
@@ -93,25 +93,25 @@ fn studying_a_deck_includes_its_sub_decks_only() {
 fn undo_makes_a_card_new_again() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("D", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     col.answer(&card, Answer::Knew, at(MORNING)).unwrap();
 
-    assert_eq!(col.undo_last_review().unwrap(), Some(card.clone()));
+    assert_eq!(col.undo_last_review(at(MORNING + 10 * MINUTE)).unwrap(), Some(card.clone()));
     assert_eq!(col.study_counts(None, at(MORNING)).unwrap(), StudyCounts { due: 0, new: 1 });
     assert_eq!(col.next_card(None, at(MORNING)).unwrap().unwrap().id, card);
-    assert_eq!(col.undo_last_review().unwrap(), None);
+    assert_eq!(col.undo_last_review(at(MORNING + 10 * MINUTE)).unwrap(), None);
 }
 
 #[test]
 fn undo_restores_the_previous_schedule() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("D", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
     col.answer(&card, Answer::Knew, at(MORNING + 5 * MINUTE)).unwrap();
     assert_eq!(col.next_card(None, at(MORNING + 6 * MINUTE)).unwrap(), None);
 
-    col.undo_last_review().unwrap();
+    col.undo_last_review(at(MORNING + 10 * MINUTE)).unwrap();
     assert_eq!(col.next_card(None, at(MORNING + 6 * MINUTE)).unwrap().unwrap().id, card);
 }
 
@@ -119,7 +119,7 @@ fn undo_restores_the_previous_schedule() {
 fn deleted_cards_are_never_shown() {
     let col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("D", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     col.delete_card(&card, at(MORNING)).unwrap();
 
     assert_eq!(col.next_card(None, at(MORNING)).unwrap(), None);
@@ -131,12 +131,12 @@ fn deleted_cards_are_never_shown() {
 fn editing_keeps_the_card_and_rejects_empty_fronts() {
     let col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("D", None, at(MORNING)).unwrap();
-    let card = col.add_card(&deck, "  Q  ", " A ", at(MORNING)).unwrap();
-    assert_eq!(col.card(&card).unwrap().front, "Q");
+    let card = col.add_card(&deck, &Side::text("  Q  "), &Side::text(" A "), at(MORNING)).unwrap();
+    assert_eq!(col.card(&card).unwrap().front.text, "Q");
 
-    col.update_card(&card, "Q2", "A2", at(MORNING)).unwrap();
-    assert_eq!(col.card(&card).unwrap().back, "A2");
-    assert!(matches!(col.add_card(&deck, "   ", "x", at(MORNING)), Err(Error::Empty("front"))));
+    col.update_card(&card, &Side::text("Q2"), &Side::text("A2"), at(MORNING)).unwrap();
+    assert_eq!(col.card(&card).unwrap().back.text, "A2");
+    assert!(matches!(col.add_card(&deck, &Side::text("   "), &Side::text("x"), at(MORNING)), Err(Error::Empty("front"))));
     assert!(matches!(col.create_deck(" ", None, at(MORNING)), Err(Error::Empty("deck name"))));
 }
 
@@ -149,7 +149,7 @@ fn collection_persists_to_disk() {
     {
         let mut col = Collection::open(&path).unwrap();
         let deck = col.create_deck("D", None, at(MORNING)).unwrap();
-        let card = col.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+        let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
         col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
     }
     let col = Collection::open(&path).unwrap();
@@ -164,8 +164,8 @@ fn deleting_a_deck_removes_sub_decks_and_cards() {
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();
     let ja = col.create_deck("Japanese", Some(&lang), at(MORNING)).unwrap();
     let keep = col.create_deck("Keep", None, at(MORNING)).unwrap();
-    col.add_card(&ja, "猫", "cat", at(MORNING)).unwrap();
-    col.add_card(&keep, "Q", "A", at(MORNING)).unwrap();
+    col.add_card(&ja, &Side::text("猫"), &Side::text("cat"), at(MORNING)).unwrap();
+    col.add_card(&keep, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     assert_eq!(col.card_count(None).unwrap(), 2);
     assert_eq!(col.card_count(Some(&lang)).unwrap(), 1);
 
@@ -182,9 +182,85 @@ fn renaming_and_counting_reviews_today() {
     col.rename_deck(&deck, "New", at(MORNING)).unwrap();
     assert_eq!(col.decks().unwrap()[0].name, "New");
 
-    let card = col.add_card(&deck, "Q", "A", at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
     col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
     col.answer(&card, Answer::Knew, at(MORNING + MINUTE)).unwrap();
     assert_eq!(col.reviewed_today(at(MORNING + MINUTE)).unwrap(), 2);
     assert_eq!(col.reviewed_today(at(MORNING + DAY)).unwrap(), 0);
 }
+
+#[test]
+fn a_draft_is_kept_but_never_studied_until_it_has_a_back() {
+    let col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let draft = col.add_card(&deck, &Side::text("das Fernweh"), &Side::default(), at(MORNING)).unwrap();
+
+    assert!(col.card(&draft).unwrap().is_draft());
+    assert_eq!((col.card_count(None).unwrap(), col.draft_count(None).unwrap()), (1, 1));
+    assert_eq!(col.study_counts(None, at(MORNING)).unwrap().total(), 0);
+    assert_eq!(col.next_card(None, at(MORNING)).unwrap(), None);
+
+    let front = Side::text("das Fernweh");
+    col.update_card(&draft, &front, &Side::text("longing for faraway places"), at(MORNING)).unwrap();
+    assert_eq!(col.draft_count(None).unwrap(), 0);
+    assert_eq!(col.next_card(None, at(MORNING)).unwrap().unwrap().id, draft);
+}
+
+#[test]
+fn a_picture_alone_is_a_valid_front_and_unknown_media_are_refused() {
+    let col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = col.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    assert_eq!(col.add_media(PIXEL_PNG, at(MORNING)).unwrap(), picture);
+
+    let front = Side { text: String::new(), media: vec![picture.clone()] };
+    let card = col.add_card(&deck, &front, &Side::text("a pixel"), at(MORNING)).unwrap();
+    assert_eq!(col.card(&card).unwrap().front.media, vec![picture.clone()]);
+    let media = col.media(&picture).unwrap();
+    assert_eq!((media.mime.as_str(), media.width, media.height), ("image/png", Some(1), Some(1)));
+
+    let unknown = Side { text: "Q".into(), media: vec![MediaId::of(b"never added")] };
+    assert!(matches!(col.add_card(&deck, &unknown, &Side::default(), at(MORNING)), Err(Error::UnknownMedia(_))));
+    assert!(matches!(col.add_media(b"%PDF-1.7", at(MORNING)), Err(Error::UnsupportedMedia)));
+}
+
+#[test]
+fn media_files_are_stored_beside_the_collection() {
+    let dir = tempfile::tempdir().unwrap();
+    let col = Collection::open(&dir.path().join("collection.sqlite")).unwrap();
+    let picture = col.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let path = col.media_path(&picture).unwrap();
+    assert_eq!(path, dir.path().join("media").join(picture.as_str()));
+    assert_eq!(std::fs::read(path).unwrap(), PIXEL_PNG);
+}
+
+#[test]
+fn changing_a_grade_reschedules_as_if_given_at_the_original_time() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("D", None, at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("Q"), &Side::text("A"), at(MORNING)).unwrap();
+    let slot = col.answer(&card, Answer::Knew, at(MORNING)).unwrap();
+    assert_eq!(col.next_card(None, at(MORNING + MINUTE)).unwrap(), None);
+
+    // Swiped wrong: it was forgotten after all, so it comes back within the session.
+    col.regrade(&slot, Some(Answer::Forgot), at(MORNING + MINUTE)).unwrap();
+    assert_eq!(col.review_slot(&slot).unwrap().answer, Some(Answer::Forgot));
+    assert_eq!(col.next_card(None, at(MORNING + 15 * MINUTE)).unwrap().unwrap().id, card);
+    assert_eq!(col.reviewed_today(at(MORNING + MINUTE)).unwrap(), 1);
+
+    col.regrade(&slot, None, at(MORNING + 2 * MINUTE)).unwrap();
+    assert_eq!(col.review_slot(&slot).unwrap().answer, None);
+    assert_eq!(col.study_counts(None, at(MORNING)).unwrap(), StudyCounts { due: 0, new: 1 });
+
+    col.regrade(&slot, Some(Answer::Knew), at(MORNING + 3 * MINUTE)).unwrap();
+    assert_eq!(col.next_card(None, at(MORNING + 4 * MINUTE)).unwrap(), None);
+}
+
+/// One transparent pixel.
+const PIXEL_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];

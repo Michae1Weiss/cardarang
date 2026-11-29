@@ -1,12 +1,19 @@
+//! A user's collection: decks, cards, media and reviews in one SQLite file, the media files
+//! in a folder next to it. Sole writer of the database; `schedules` is written only through
+//! `store_schedule`, from a replay of the card's graded reviews.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 
 use fsrs::MemoryState;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
+use crate::media::{Media, MediaId, MediaKind, MediaStore};
 use crate::schedule::{Answer, Review, Schedule, Scheduler};
 use crate::time::Now;
-use crate::{Error, Result};
+use crate::{Error, Result, schema};
 
 /// Cards forgotten moments ago may be shown slightly early rather than ending
 /// the session while one or two cards wait out their last few minutes.
@@ -15,11 +22,19 @@ const LEARN_AHEAD_MS: i64 = 20 * 60_000;
 const DEFAULT_NEW_PER_DAY: i64 = 20;
 const DEFAULT_RETENTION: f32 = 0.9;
 
+/// Another process (the MCP server, the app) may hold the write lock this long.
+const BUSY_TIMEOUT_MS: i64 = 5_000;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeckId(pub String);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CardId(pub String);
+
+/// The slot of an answer: the id of the first review given for it, kept by every later
+/// change of that answer.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ReviewId(pub String);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deck {
@@ -32,8 +47,32 @@ pub struct Deck {
 pub struct Card {
     pub id: CardId,
     pub deck: DeckId,
-    pub front: String,
-    pub back: String,
+    pub front: Side,
+    pub back: Side,
+}
+
+impl Card {
+    /// A card without a back yet; never studied.
+    pub fn is_draft(&self) -> bool {
+        self.back.is_empty()
+    }
+}
+
+/// One side of a card: Markdown text and the media shown with it, in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Side {
+    pub text: String,
+    pub media: Vec<MediaId>,
+}
+
+impl Side {
+    pub fn text(text: impl Into<String>) -> Self {
+        Side { text: text.into(), media: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && self.media.is_empty()
+    }
 }
 
 /// What the "Study N cards" button shows. Counts cover a deck and all of its
@@ -50,51 +89,12 @@ impl StudyCounts {
     }
 }
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS decks (
-    id          TEXT PRIMARY KEY,
-    name        TEXT NOT NULL,
-    parent_id   TEXT REFERENCES decks(id),
-    modified_ms INTEGER NOT NULL,
-    deleted     INTEGER NOT NULL DEFAULT 0,
-    usn         INTEGER NOT NULL DEFAULT -1
-);
-CREATE TABLE IF NOT EXISTS cards (
-    id          TEXT PRIMARY KEY,
-    deck_id     TEXT NOT NULL REFERENCES decks(id),
-    front       TEXT NOT NULL,
-    back        TEXT NOT NULL,
-    created_ms  INTEGER NOT NULL,
-    modified_ms INTEGER NOT NULL,
-    deleted     INTEGER NOT NULL DEFAULT 0,
-    usn         INTEGER NOT NULL DEFAULT -1
-);
--- Source of truth for scheduling: append-only, one row per answer.
-CREATE TABLE IF NOT EXISTS reviews (
-    id              TEXT PRIMARY KEY,
-    card_id         TEXT NOT NULL REFERENCES cards(id),
-    answer          INTEGER NOT NULL,
-    reviewed_ms     INTEGER NOT NULL,
-    utc_offset_secs INTEGER NOT NULL,
-    usn             INTEGER NOT NULL DEFAULT -1
-);
-CREATE INDEX IF NOT EXISTS reviews_by_card ON reviews(card_id, reviewed_ms);
--- Cache of replaying each card's reviews; no row means the card is new.
-CREATE TABLE IF NOT EXISTS schedules (
-    card_id        TEXT PRIMARY KEY REFERENCES cards(id),
-    stability      REAL NOT NULL,
-    difficulty     REAL NOT NULL,
-    stability_fast REAL NOT NULL,
-    last_review_ms INTEGER NOT NULL,
-    due_ms         INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS schedules_by_due ON schedules(due_ms);
--- Sync bookkeeping, e.g. the last server usn pulled.
-CREATE TABLE IF NOT EXISTS meta (
-    key   TEXT PRIMARY KEY,
-    value INTEGER NOT NULL
-);
-";
+/// The answer that currently counts in a slot; `None` when it was undone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewSlot {
+    pub card: CardId,
+    pub answer: Option<Answer>,
+}
 
 /// Every synced row carries a `usn` (update sequence number). On a client,
 /// `PENDING` marks a local change not yet pushed; on the server, `usn` is the
@@ -109,29 +109,52 @@ WITH RECURSIVE scope(id) AS (
     SELECT d.id FROM decks d JOIN scope s ON d.parent_id = s.id WHERE d.deleted = 0
 )";
 
+/// Cards that can be studied: not deleted, not drafts. `Side` is stored trimmed with `'[]'`
+/// for no media, so an empty back is exactly these two values.
+const STUDYABLE: &str = "c.deleted = 0 AND NOT (c.back = '' AND c.back_media = '[]')";
+
+const CARD_COLUMNS: &str = "c.id, c.deck_id, c.front, c.front_media, c.back, c.back_media";
+
 pub struct Collection {
     pub(crate) db: Connection,
     pub(crate) scheduler: Scheduler,
+    pub(crate) media: MediaStore,
     new_per_day: i64,
 }
 
 impl Collection {
+    /// Opens or creates the collection; its media live in `media/` beside the file.
+    ///
+    /// # Errors
+    /// [`Error::NewerCollection`] if a newer version of the app wrote it.
     pub fn open(path: &Path) -> Result<Self> {
-        Self::from_connection(Connection::open(path)?)
+        let media = path.parent().unwrap_or(Path::new(".")).join("media");
+        Self::from_connection(Connection::open(path)?, MediaStore::Dir(media))
     }
 
+    /// A collection that lives only in memory, media included.
     pub fn open_in_memory() -> Result<Self> {
-        Self::from_connection(Connection::open_in_memory()?)
+        Self::from_connection(Connection::open_in_memory()?, MediaStore::Memory(RefCell::new(HashMap::new())))
     }
 
-    fn from_connection(db: Connection) -> Result<Self> {
-        db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
-        db.execute_batch(SCHEMA)?;
+    fn from_connection(mut db: Connection, media: MediaStore) -> Result<Self> {
+        db.execute_batch(&format!(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+             PRAGMA busy_timeout = {BUSY_TIMEOUT_MS};"
+        ))?;
+        schema::migrate(&mut db)?;
         Ok(Self {
             db,
             scheduler: Scheduler::new(DEFAULT_RETENTION),
+            media,
             new_per_day: DEFAULT_NEW_PER_DAY,
         })
+    }
+
+    /// Changes whenever another connection (another process) commits to the database;
+    /// front ends poll it to redraw after outside edits.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self.db.query_row("PRAGMA data_version", [], |r| r.get(0))?)
     }
 
     pub fn create_deck(&self, name: &str, parent: Option<&DeckId>, now: Now) -> Result<DeckId> {
@@ -192,46 +215,57 @@ impl Collection {
         Ok(())
     }
 
-    /// Number of cards in a deck and its sub-decks; `None` means all decks.
+    /// Number of cards, drafts included, in a deck and its sub-decks; `None` means all decks.
     pub fn card_count(&self, scope: Option<&DeckId>) -> Result<u32> {
-        let count: i64 = self.db.query_row(
-            &format!(
-                "{SCOPE_CTE}
-                 SELECT COUNT(*) FROM cards WHERE deleted = 0 AND deck_id IN scope"
-            ),
-            params![scope.map(|d| &d.0)],
-            |r| r.get(0),
-        )?;
-        Ok(count as u32)
+        self.count_cards(scope, "c.deleted = 0")
+    }
+
+    /// Number of drafts in a deck and its sub-decks; `None` means all decks.
+    pub fn draft_count(&self, scope: Option<&DeckId>) -> Result<u32> {
+        self.count_cards(scope, &format!("c.deleted = 0 AND NOT ({STUDYABLE})"))
     }
 
     /// Answers given since the current study day began, on any device.
     pub fn reviewed_today(&self, now: Now) -> Result<u32> {
         let count: i64 = self.db.query_row(
-            "SELECT COUNT(*) FROM reviews WHERE reviewed_ms >= ?1",
+            "SELECT COUNT(*) FROM graded_reviews WHERE reviewed_ms >= ?1",
             [now.day_start()],
             |r| r.get(0),
         )?;
         Ok(count as u32)
     }
 
-    pub fn add_card(&self, deck: &DeckId, front: &str, back: &str, now: Now) -> Result<CardId> {
-        let front = non_empty(front, "front")?;
+    /// # Errors
+    /// [`Error::Empty`] for a front without text and media; [`Error::UnknownMedia`] for media
+    /// not added with [`Collection::add_media`].
+    pub fn add_card(&self, deck: &DeckId, front: &Side, back: &Side, now: Now) -> Result<CardId> {
+        let (front, back) = (self.checked(front, true)?, self.checked(back, false)?);
         let id = CardId(Uuid::now_v7().to_string());
         self.db.execute(
-            "INSERT INTO cards (id, deck_id, front, back, created_ms, modified_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![id.0, deck.0, front, back.trim(), now.ms],
+            "INSERT INTO cards (id, deck_id, front, front_media, back, back_media, created_ms, modified_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![id.0, deck.0, front.0, front.1, back.0, back.1, now.ms],
         )?;
         Ok(id)
     }
 
-    pub fn update_card(&self, id: &CardId, front: &str, back: &str, now: Now) -> Result<()> {
-        let front = non_empty(front, "front")?;
+    pub fn update_card(&self, id: &CardId, front: &Side, back: &Side, now: Now) -> Result<()> {
+        let (front, back) = (self.checked(front, true)?, self.checked(back, false)?);
         let changed = self.db.execute(
-            "UPDATE cards SET front = ?2, back = ?3, modified_ms = ?4, usn = -1
+            "UPDATE cards SET front = ?2, front_media = ?3, back = ?4, back_media = ?5,
+                 modified_ms = ?6, usn = -1
              WHERE id = ?1 AND deleted = 0",
-            params![id.0, front, back.trim(), now.ms],
+            params![id.0, front.0, front.1, back.0, back.1, now.ms],
+        )?;
+        if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
+    }
+
+    pub fn move_card(&self, id: &CardId, deck: &DeckId, now: Now) -> Result<()> {
+        let changed = self.db.execute(
+            "UPDATE cards SET deck_id = ?2, modified_ms = ?3, usn = -1
+             WHERE id = ?1 AND deleted = 0
+               AND EXISTS (SELECT 1 FROM decks WHERE id = ?2 AND deleted = 0)",
+            params![id.0, deck.0, now.ms],
         )?;
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
@@ -248,7 +282,7 @@ impl Collection {
     pub fn card(&self, id: &CardId) -> Result<Card> {
         self.db
             .query_row(
-                "SELECT id, deck_id, front, back FROM cards WHERE id = ?1 AND deleted = 0",
+                &format!("SELECT {CARD_COLUMNS} FROM cards c WHERE c.id = ?1 AND c.deleted = 0"),
                 [&id.0],
                 card_from_row,
             )
@@ -256,11 +290,12 @@ impl Collection {
             .ok_or(Error::NotFound)
     }
 
+    /// The deck's own cards, drafts included, oldest first.
     pub fn cards_in_deck(&self, deck: &DeckId) -> Result<Vec<Card>> {
-        let mut stmt = self.db.prepare(
-            "SELECT id, deck_id, front, back FROM cards
-             WHERE deck_id = ?1 AND deleted = 0 ORDER BY created_ms",
-        )?;
+        let mut stmt = self.db.prepare(&format!(
+            "SELECT {CARD_COLUMNS} FROM cards c
+             WHERE c.deck_id = ?1 AND c.deleted = 0 ORDER BY c.created_ms, c.id"
+        ))?;
         let rows = stmt.query_map([&deck.0], card_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -272,7 +307,7 @@ impl Collection {
             &format!(
                 "{SCOPE_CTE}
                  SELECT COUNT(*) FROM cards c JOIN schedules s ON s.card_id = c.id
-                 WHERE c.deleted = 0 AND c.deck_id IN scope AND s.due_ms < ?2"
+                 WHERE {STUDYABLE} AND c.deck_id IN scope AND s.due_ms < ?2"
             ),
             params![scope, now.next_day_start()],
             |r| r.get(0),
@@ -281,7 +316,7 @@ impl Collection {
             &format!(
                 "{SCOPE_CTE}
                  SELECT COUNT(*) FROM cards c LEFT JOIN schedules s ON s.card_id = c.id
-                 WHERE c.deleted = 0 AND c.deck_id IN scope AND s.card_id IS NULL"
+                 WHERE {STUDYABLE} AND c.deck_id IN scope AND s.card_id IS NULL"
             ),
             params![scope],
             |r| r.get(0),
@@ -304,10 +339,10 @@ impl Collection {
                 .query_row(
                     &format!(
                         "{SCOPE_CTE}
-                         SELECT c.id, c.deck_id, c.front, c.back
+                         SELECT {CARD_COLUMNS}
                          FROM cards c LEFT JOIN schedules s ON s.card_id = c.id
-                         WHERE c.deleted = 0 AND c.deck_id IN scope AND s.card_id IS NULL
-                         ORDER BY c.created_ms LIMIT 1"
+                         WHERE {STUDYABLE} AND c.deck_id IN scope AND s.card_id IS NULL
+                         ORDER BY c.created_ms, c.id LIMIT 1"
                     ),
                     params![scope],
                     card_from_row,
@@ -320,43 +355,178 @@ impl Collection {
         self.next_due_before(scope, now.ms + LEARN_AHEAD_MS)
     }
 
-    pub fn answer(&mut self, card: &CardId, answer: Answer, now: Now) -> Result<()> {
+    /// Records an answer and returns its slot, through which it can later be changed or
+    /// undone ([`Collection::regrade`]).
+    pub fn answer(&mut self, card: &CardId, answer: Answer, now: Now) -> Result<ReviewId> {
         let previous = self.schedule(card)?;
         let schedule = self.scheduler.apply(previous.as_ref(), Review { answer, at: now })?;
+        let slot = ReviewId(Uuid::now_v7().to_string());
         let tx = self.db.transaction()?;
         tx.execute(
-            "INSERT INTO reviews (id, card_id, answer, reviewed_ms, utc_offset_secs)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![Uuid::now_v7().to_string(), card.0, answer.to_db(), now.ms, now.utc_offset_secs],
+            "INSERT INTO reviews (id, slot, card_id, answer, reviewed_ms, utc_offset_secs, created_ms)
+             VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?4)",
+            params![slot.0, card.0, answer.to_db(), now.ms, now.utc_offset_secs],
         )?;
         store_schedule(&tx, card, Some(&schedule))?;
+        tx.commit()?;
+        Ok(slot)
+    }
+
+    /// Replaces the answer of a slot: `Some` changes the grade, `None` undoes the answer.
+    /// The slot keeps its original time, so the card's schedule is replayed as if the new
+    /// grade had been given then.
+    pub fn regrade(&mut self, slot: &ReviewId, answer: Option<Answer>, now: Now) -> Result<()> {
+        let original: Option<(String, i64, i32, i64)> = self
+            .db
+            .query_row(
+                "SELECT card_id, reviewed_ms, utc_offset_secs,
+                        (SELECT MAX(created_ms) FROM reviews WHERE slot = ?1)
+                 FROM reviews WHERE id = ?1",
+                [&slot.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((card, reviewed_ms, offset, newest)) = original else { return Err(Error::NotFound) };
+        // Strictly newer than every earlier row of the slot, even if this clock lags.
+        let created_ms = now.ms.max(newest + 1);
+        let card = CardId(card);
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "INSERT INTO reviews (id, slot, card_id, answer, reviewed_ms, utc_offset_secs, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                Uuid::now_v7().to_string(),
+                slot.0,
+                card.0,
+                answer.map(Answer::to_db),
+                reviewed_ms,
+                offset,
+                created_ms
+            ],
+        )?;
+        let schedule = self.scheduler.replay(&reviews_of(&tx, &card)?)?;
+        store_schedule(&tx, &card, schedule.as_ref())?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Removes the most recent review and rebuilds that card's schedule.
-    /// Returns the card so the UI can show it again.
-    ///
-    /// Only reviews not yet synced can be undone: other devices merge reviews
-    /// as a growing set, so a synced review can never be taken back.
-    pub fn undo_last_review(&mut self) -> Result<Option<CardId>> {
+    pub fn review_slot(&self, slot: &ReviewId) -> Result<ReviewSlot> {
+        self.db
+            .query_row(
+                "SELECT card_id, answer FROM reviews WHERE slot = ?1
+                 ORDER BY created_ms DESC, id DESC LIMIT 1",
+                [&slot.0],
+                |r| {
+                    Ok(ReviewSlot {
+                        card: CardId(r.get(0)?),
+                        answer: r.get::<_, Option<i64>>(1)?.map(Answer::from_db),
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    /// Undoes the most recent answer that still counts, on any device, and returns its card
+    /// so the UI can show it again.
+    pub fn undo_last_review(&mut self, now: Now) -> Result<Option<CardId>> {
         let last: Option<(String, String)> = self
             .db
             .query_row(
-                "SELECT id, card_id FROM reviews WHERE usn = ?1
-                 ORDER BY reviewed_ms DESC, id DESC LIMIT 1",
-                [PENDING],
+                "SELECT slot, card_id FROM graded_reviews
+                 ORDER BY reviewed_ms DESC, slot DESC LIMIT 1",
+                [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some((review_id, card_id)) = last else { return Ok(None) };
-        let card = CardId(card_id);
-        let tx = self.db.transaction()?;
-        tx.execute("DELETE FROM reviews WHERE id = ?1", [&review_id])?;
-        let schedule = self.scheduler.replay(&reviews_of(&tx, &card)?)?;
-        store_schedule(&tx, &card, schedule.as_ref())?;
-        tx.commit()?;
-        Ok(Some(card))
+        let Some((slot, card)) = last else { return Ok(None) };
+        self.regrade(&ReviewId(slot), None, now)?;
+        Ok(Some(CardId(card)))
+    }
+
+    /// Stores a media file and returns its id; adding the same bytes again returns the same
+    /// id and stores nothing new.
+    ///
+    /// # Errors
+    /// [`Error::UnsupportedMedia`] for a format outside ADR 0007, [`Error::MediaTooLarge`]
+    /// above [`crate::MAX_MEDIA_BYTES`].
+    pub fn add_media(&self, bytes: &[u8], now: Now) -> Result<MediaId> {
+        let media = Media::inspect(bytes)?;
+        self.media.write(&media.id, bytes)?;
+        self.db.execute(
+            "INSERT OR IGNORE INTO media (id, kind, mime, size, width, height, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                media.id.as_str(),
+                media.kind.to_db(),
+                media.mime,
+                media.size as i64,
+                media.width,
+                media.height,
+                now.ms
+            ],
+        )?;
+        Ok(media.id)
+    }
+
+    pub fn media(&self, id: &MediaId) -> Result<Media> {
+        self.db
+            .query_row(
+                "SELECT kind, mime, size, width, height FROM media WHERE id = ?1",
+                [id.as_str()],
+                |r| {
+                    Ok(Media {
+                        id: id.clone(),
+                        kind: MediaKind::from_db(&r.get::<_, String>(0)?),
+                        mime: r.get(1)?,
+                        size: r.get::<_, i64>(2)? as u64,
+                        width: r.get(3)?,
+                        height: r.get(4)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    /// The file of a medium, for front ends that load it themselves; `None` when the
+    /// collection keeps media in memory or the file has not been downloaded yet.
+    pub fn media_path(&self, id: &MediaId) -> Option<std::path::PathBuf> {
+        self.media.path(id).filter(|p| p.is_file())
+    }
+
+    pub fn media_bytes(&self, id: &MediaId) -> Result<Vec<u8>> {
+        self.media.read(id)
+    }
+
+    /// Trimmed text and the media list as stored, after checking that every medium exists.
+    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String)> {
+        if is_front && side.is_empty() {
+            return Err(Error::Empty("front"));
+        }
+        for id in &side.media {
+            let known: bool = self.db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM media WHERE id = ?1)",
+                [id.as_str()],
+                |r| r.get(0),
+            )?;
+            if !known {
+                return Err(Error::UnknownMedia(id.as_str().to_owned()));
+            }
+        }
+        Ok((side.text.trim().to_owned(), media_list_to_db(&side.media)))
+    }
+
+    fn count_cards(&self, scope: Option<&DeckId>, condition: &str) -> Result<u32> {
+        let count: i64 = self.db.query_row(
+            &format!(
+                "{SCOPE_CTE}
+                 SELECT COUNT(*) FROM cards c WHERE {condition} AND c.deck_id IN scope"
+            ),
+            params![scope.map(|d| &d.0)],
+            |r| r.get(0),
+        )?;
+        Ok(count as u32)
     }
 
     fn next_due_before(&self, scope: Option<&String>, before_ms: i64) -> Result<Option<Card>> {
@@ -365,10 +535,10 @@ impl Collection {
             .query_row(
                 &format!(
                     "{SCOPE_CTE}
-                     SELECT c.id, c.deck_id, c.front, c.back
+                     SELECT {CARD_COLUMNS}
                      FROM cards c JOIN schedules s ON s.card_id = c.id
-                     WHERE c.deleted = 0 AND c.deck_id IN scope AND s.due_ms <= ?2
-                     ORDER BY s.due_ms LIMIT 1"
+                     WHERE {STUDYABLE} AND c.deck_id IN scope AND s.due_ms <= ?2
+                     ORDER BY s.due_ms, c.id LIMIT 1"
                 ),
                 params![scope, before_ms],
                 card_from_row,
@@ -381,7 +551,7 @@ impl Collection {
     fn new_remaining_today(&self, now: Now) -> Result<i64> {
         let introduced: i64 = self.db.query_row(
             "SELECT COUNT(*) FROM (
-                 SELECT card_id, MIN(reviewed_ms) AS first FROM reviews GROUP BY card_id
+                 SELECT card_id, MIN(reviewed_ms) AS first FROM graded_reviews GROUP BY card_id
              ) WHERE first >= ?1",
             [now.day_start()],
             |r| r.get(0),
@@ -412,10 +582,11 @@ impl Collection {
     }
 }
 
+/// The answers that count for a card, in the order they were given.
 pub(crate) fn reviews_of(db: &Connection, card: &CardId) -> Result<Vec<Review>> {
     let mut stmt = db.prepare(
-        "SELECT answer, reviewed_ms, utc_offset_secs FROM reviews
-         WHERE card_id = ?1 ORDER BY reviewed_ms, id",
+        "SELECT answer, reviewed_ms, utc_offset_secs FROM graded_reviews
+         WHERE card_id = ?1 ORDER BY reviewed_ms, slot",
     )?;
     let rows = stmt.query_map([&card.0], |r| {
         Ok(Review { answer: Answer::from_db(r.get(0)?), at: Now::new(r.get(1)?, r.get(2)?) })
@@ -443,8 +614,26 @@ pub(crate) fn store_schedule(db: &Connection, card: &CardId, schedule: Option<&S
     Ok(())
 }
 
+pub(crate) fn media_list_to_db(media: &[MediaId]) -> String {
+    let ids: Vec<&str> = media.iter().map(MediaId::as_str).collect();
+    serde_json::to_string(&ids).expect("a list of strings serialises")
+}
+
+pub(crate) fn media_list_from_db(json: &str) -> rusqlite::Result<Vec<MediaId>> {
+    let invalid = |e: Box<dyn std::error::Error + Send + Sync>| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e)
+    };
+    let ids: Vec<String> = serde_json::from_str(json).map_err(|e| invalid(Box::new(e)))?;
+    ids.iter().map(|id| MediaId::parse(id).map_err(|e| invalid(Box::new(e)))).collect()
+}
+
 fn card_from_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
-    Ok(Card { id: CardId(r.get(0)?), deck: DeckId(r.get(1)?), front: r.get(2)?, back: r.get(3)? })
+    Ok(Card {
+        id: CardId(r.get(0)?),
+        deck: DeckId(r.get(1)?),
+        front: Side { text: r.get(2)?, media: media_list_from_db(&r.get::<_, String>(3)?)? },
+        back: Side { text: r.get(4)?, media: media_list_from_db(&r.get::<_, String>(5)?)? },
+    })
 }
 
 fn non_empty<'a>(value: &'a str, field: &'static str) -> Result<&'a str> {

@@ -404,7 +404,7 @@ impl Study {
         if self.busy.get() || self.answered.get() == 0 {
             return;
         }
-        let undone = self.ctx.col.borrow_mut().undo_last_review();
+        let undone = self.ctx.col.borrow_mut().undo_last_review(now());
         match undone {
             Ok(Some(id)) => {
                 self.answered.set(self.answered.get() - 1);
@@ -433,9 +433,9 @@ impl Study {
     }
 
     fn show(self: &Rc<Self>, card: Card) {
-        self.front.set_label(&card.front);
-        self.question.set_label(&card.front);
-        self.back.set_label(&card.back);
+        self.front.set_label(&card.front.text);
+        self.question.set_label(&card.front.text);
+        self.back.set_label(&card.back.text);
         self.card.replace(Some(card));
         self.show_face(false);
         self.drag_to(0.0, 0.0);
