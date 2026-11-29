@@ -1,12 +1,13 @@
 # Cardarang for iPhone
 
-The SwiftUI app ([ADR 0009](../docs/adr/0009-apple-apps.md)). For now it studies sample cards
-written in Swift; the Rust core follows through `crates/cardarang-ffi`.
+The SwiftUI app over the Rust core ([ADR 0009](../docs/adr/0009-apple-apps.md)).
+`build-core.sh` builds `crates/cardarang-ffi` into `build/core/CardarangCore.xcframework` and
+generates its Swift bindings into `build/core/swift`; the app calls the core only through those.
 
 ## Once per Mac
 
 - Xcode, signed in under Xcode → Settings → Accounts (a personal team is enough).
-- The tools:
+- Rust (rustup) and XcodeGen:
 
   ```sh
   brew install xcodegen
@@ -28,8 +29,10 @@ developer. With a personal team the app must be reinstalled every 7 days.
 
 ## Build and run
 
-From `apple/`. The `.xcodeproj` is generated from `project.yml`: run `xcodegen generate` again
-after adding or removing files.
+From `apple/`. `xcodegen generate` writes the `.xcodeproj` and the entitlements from
+`project.yml` and first runs `build-core.sh`, which takes a few minutes on a clean clone. Run it
+again after adding or removing Swift files. Every Xcode build runs `build-core.sh` too, so a
+change in `crates/` reaches the app.
 
 ```sh
 xcodegen generate
@@ -48,11 +51,33 @@ xcrun devicectl device install app --device UDID build/Build/Products/Debug-ipho
 
 Or open `Cardarang.xcodeproj` in Xcode and press Run.
 
-**Screenshots** without tapping (Debug builds, `Cardarang/Debug.swift`): `CARDARANG_OPEN=study`,
-`CARDARANG_REVEAL=1`, `CARDARANG_DRAG=<points>`, passed to the simulator with a `SIMCTL_CHILD_`
-prefix:
+## Data
+
+The collection is `Library/Application Support/collection.sqlite` in the App Group container
+`group.my.w84.Cardarang`, shared with the extensions to come. In the simulator:
 
 ```sh
+xcrun simctl get_app_container booted my.w84.Cardarang groups
+```
+
+## Debug switches
+
+Debug builds read these environment variables (`Cardarang/Debug.swift`), passed to the
+simulator with a `SIMCTL_CHILD_` prefix and to the iPhone with `--environment-variables`:
+
+| Variable | Effect |
+|---|---|
+| `CARDARANG_SEED=1` | fills a collection without decks with the sample decks |
+| `CARDARANG_DATA=<path>` | opens that collection instead of the App Group's |
+| `CARDARANG_OPEN=study` | starts in a session |
+| `CARDARANG_REVEAL=1` | uncovers the first card |
+| `CARDARANG_DRAG=<points>` | holds the first card dragged that far, negative to the left |
+
+```sh
+SIMCTL_CHILD_CARDARANG_SEED=1 xcrun simctl launch booted my.w84.Cardarang
 SIMCTL_CHILD_CARDARANG_OPEN=study xcrun simctl launch booted my.w84.Cardarang
 xcrun simctl io booted screenshot study.png
+
+xcrun devicectl device process launch --device UDID \
+  --environment-variables '{"CARDARANG_SEED":"1"}' my.w84.Cardarang
 ```

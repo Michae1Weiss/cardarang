@@ -27,6 +27,7 @@ Each kind of information has one home ([ADR 0005](docs/adr/0005-one-home-per-kin
 | `crates/cardarang-ffi/` | the core's API for Swift through UniFFI (`CardCollection`, records, `parse_markdown`); `tests/api.rs` |
 | `crates/uniffi-bindgen/` | the binding generator at the workspace's UniFFI version (`just swift`) |
 | `crates/cardarang-linux/` | the GTK app, binary `cardarang`: `home.rs`, `deck_page.rs`, `study.rs` (+ `card_stage.rs`), `add_cards.rs`, `dialogs.rs`, `style.css` |
+| `apple/` | the iPhone app (SwiftUI, XcodeGen): build steps in `apple/README.md` |
 
 ## Build, run, test
 

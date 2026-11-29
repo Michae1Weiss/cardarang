@@ -17,4 +17,5 @@ New record: copy [template.md](template.md), take the next number, add a row bel
 | [0006](0006-ai-working-rails.md) | How AI assistants work here | accepted |
 | [0007](0007-content-model.md) | Content model: Markdown text, attached media, drafts, reviews by slot | accepted |
 | [0008](0008-mcp-server.md) | MCP: one tool layer over the core, local over stdio first, remote with OAuth later | accepted |
-| [0009](0009-apple-apps.md) | Apple apps: SwiftUI over the core through UniFFI, iPhone first | accepted |
+| [0009](0009-apple-apps.md) | Apple apps: SwiftUI over the core through UniFFI, iPhone first | accepted; "Data" superseded by 0010 |
+| [0010](0010-apple-collection-in-app-group.md) | On Apple devices the collection lives in an App Group container | accepted |

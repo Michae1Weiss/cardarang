@@ -1,6 +1,6 @@
 # 0009 Apple apps: SwiftUI over the core through UniFFI, iPhone first
 
-- Status: accepted
+- Status: accepted; its "Data" rule superseded by [0010](0010-apple-collection-in-app-group.md)
 - Date: 2026-11-29
 - Deciders: the owner (native iPhone app now), Claude
 
