@@ -329,11 +329,31 @@ impl Collection {
     /// Order: overdue cards first, then new cards within today's limit, then
     /// recently forgotten cards that are due within the learn-ahead window.
     pub fn next_card(&self, scope: Option<&DeckId>, now: Now) -> Result<Option<Card>> {
+        self.pick(scope, None, now)
+    }
+
+    /// The card `next_card` would show once `shown` is answered and not due again: what a
+    /// front end draws underneath the card on screen. A guess, since a Forgot can bring `shown`
+    /// straight back; `next_card` after answering has the last word.
+    pub fn next_card_after(&self, scope: Option<&DeckId>, shown: &CardId, now: Now) -> Result<Option<Card>> {
+        self.pick(scope, Some(shown), now)
+    }
+
+    /// `skip` is left out, and counts against today's new-card limit when it is new.
+    fn pick(&self, scope: Option<&DeckId>, skip: Option<&CardId>, now: Now) -> Result<Option<Card>> {
         let scope = scope.map(|d| &d.0);
-        if let Some(card) = self.next_due_before(scope, now.ms)? {
+        let skip = skip.map(|c| &c.0);
+        if let Some(card) = self.next_due_before(scope, skip, now.ms)? {
             return Ok(Some(card));
         }
-        if self.new_remaining_today(now)? > 0 {
+        let skipped_new: i64 = match skip {
+            Some(id) => {
+                self.db
+                    .query_row("SELECT NOT EXISTS (SELECT 1 FROM schedules WHERE card_id = ?1)", [id], |r| r.get(0))?
+            }
+            None => 0,
+        };
+        if self.new_remaining_today(now)? - skipped_new > 0 {
             let new = self
                 .db
                 .query_row(
@@ -342,9 +362,10 @@ impl Collection {
                          SELECT {CARD_COLUMNS}
                          FROM cards c LEFT JOIN schedules s ON s.card_id = c.id
                          WHERE {STUDYABLE} AND c.deck_id IN scope AND s.card_id IS NULL
+                           AND (?2 IS NULL OR c.id <> ?2)
                          ORDER BY c.created_ms, c.id LIMIT 1"
                     ),
-                    params![scope],
+                    params![scope, skip],
                     card_from_row,
                 )
                 .optional()?;
@@ -352,7 +373,7 @@ impl Collection {
                 return Ok(new);
             }
         }
-        self.next_due_before(scope, now.ms + LEARN_AHEAD_MS)
+        self.next_due_before(scope, skip, now.ms + LEARN_AHEAD_MS)
     }
 
     /// Records an answer and returns its slot, through which it can later be changed or
@@ -529,7 +550,7 @@ impl Collection {
         Ok(count as u32)
     }
 
-    fn next_due_before(&self, scope: Option<&String>, before_ms: i64) -> Result<Option<Card>> {
+    fn next_due_before(&self, scope: Option<&String>, skip: Option<&String>, before_ms: i64) -> Result<Option<Card>> {
         Ok(self
             .db
             .query_row(
@@ -538,9 +559,10 @@ impl Collection {
                      SELECT {CARD_COLUMNS}
                      FROM cards c JOIN schedules s ON s.card_id = c.id
                      WHERE {STUDYABLE} AND c.deck_id IN scope AND s.due_ms <= ?2
+                       AND (?3 IS NULL OR c.id <> ?3)
                      ORDER BY s.due_ms, c.id LIMIT 1"
                 ),
-                params![scope, before_ms],
+                params![scope, before_ms, skip],
                 card_from_row,
             )
             .optional()?)

@@ -74,6 +74,48 @@ fn new_cards_are_limited_per_day_across_decks() {
 }
 
 #[test]
+fn the_card_underneath_is_the_one_shown_after_answering() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let old = col.add_card(&deck, &Side::text("die Ausrede"), &Side::text("the excuse"), at(MORNING)).unwrap();
+    col.answer(&old, Answer::Knew, at(MORNING)).unwrap();
+    let first = col.add_card(&deck, &Side::text("Feierabend"), &Side::text("after work"), at(MORNING)).unwrap();
+    let second = col.add_card(&deck, &Side::text("das Fernweh"), &Side::text("wanderlust"), at(MORNING)).unwrap();
+
+    // A month later the known card is due, and due cards come before new ones.
+    let later = at(MORNING + 30 * DAY);
+    let shown = col.next_card(None, later).unwrap().unwrap();
+    assert_eq!(shown.id, old);
+    let underneath = col.next_card_after(None, &shown.id, later).unwrap().unwrap();
+    assert_eq!(underneath.id, first);
+    col.answer(&shown.id, Answer::Knew, later).unwrap();
+    assert_eq!(col.next_card(None, later).unwrap().unwrap().id, first);
+
+    assert_eq!(col.next_card_after(None, &first, later).unwrap().unwrap().id, second);
+    col.answer(&first, Answer::Knew, later).unwrap();
+    assert_eq!(col.next_card(None, later).unwrap().unwrap().id, second);
+    assert_eq!(col.next_card_after(None, &second, later).unwrap(), None);
+}
+
+#[test]
+fn nothing_is_underneath_the_last_new_card_of_the_day() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("A", None, at(MORNING)).unwrap();
+    for i in 0..21 {
+        col.add_card(&deck, &Side::text(format!("a{i}")), &Side::text("x"), at(MORNING)).unwrap();
+    }
+    for _ in 0..19 {
+        let card = col.next_card(None, at(MORNING)).unwrap().unwrap();
+        col.answer(&card.id, Answer::Knew, at(MORNING)).unwrap();
+    }
+
+    let last = col.next_card(None, at(MORNING)).unwrap().unwrap();
+    assert_eq!(col.next_card_after(None, &last.id, at(MORNING)).unwrap(), None);
+    col.answer(&last.id, Answer::Knew, at(MORNING)).unwrap();
+    assert_eq!(col.next_card(None, at(MORNING)).unwrap(), None);
+}
+
+#[test]
 fn studying_a_deck_includes_its_sub_decks_only() {
     let mut col = Collection::open_in_memory().unwrap();
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();

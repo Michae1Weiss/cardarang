@@ -55,6 +55,18 @@ fn a_card_without_a_back_is_a_draft() {
 }
 
 #[test]
+fn the_card_underneath_is_the_next_one_in_the_scope() {
+    let col = CardCollection::open_in_memory().unwrap();
+    let deck = col.create_deck("D".into(), None, MORNING).unwrap();
+    let first = col.add_card(deck.clone(), text("eins"), text("one"), MORNING).unwrap();
+    let second = col.add_card(deck.clone(), text("zwei"), text("two"), MORNING).unwrap();
+
+    let underneath = col.next_card_after(Some(deck.clone()), first.clone(), MORNING).unwrap().unwrap();
+    assert_eq!(underneath.id, second);
+    assert_eq!(col.next_card_after(Some(deck), second, MORNING).unwrap().map(|c| c.id), Some(first));
+}
+
+#[test]
 fn errors_keep_their_kind() {
     let col = CardCollection::open_in_memory().unwrap();
     let deck = col.create_deck("D".into(), None, MORNING).unwrap();

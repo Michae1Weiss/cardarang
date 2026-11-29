@@ -345,6 +345,13 @@ impl CardCollection {
         Ok(self.lock().next_card(scope.map(core::DeckId).as_ref(), now.into())?.map(Card::from))
     }
 
+    /// The card to draw underneath `shown`: what `next_card` would show once `shown` is
+    /// answered and not due again. A guess; `next_card` after answering has the last word.
+    pub fn next_card_after(&self, scope: Option<String>, shown: String, now: Now) -> Result<Option<Card>> {
+        let card = self.lock().next_card_after(scope.map(core::DeckId).as_ref(), &core::CardId(shown), now.into())?;
+        Ok(card.map(Card::from))
+    }
+
     /// Returns the slot of this answer, for `regrade` and `review_slot` when going back.
     pub fn answer(&self, card: String, answer: Answer, now: Now) -> Result<String> {
         Ok(self.lock().answer(&core::CardId(card), answer.into(), now.into())?.0)
