@@ -74,9 +74,9 @@ simple and free on every platform. _(from chat)_
 - **MUST**: As a learner, I want every session to end, so that forgetting a card never traps me in a loop. _(from chat)_
   - Done when: a forgotten card comes back once in the session, and after that waits at least
     ten minutes ([ADR 0011](docs/adr/0011-a-session-ends.md)).
-- **MUST**: As a learner, I want the start screen to offer only what I can study now, so that "Study" never leads to an empty session. _(from chat)_
-  - Done when: it shows how many cards are ready (to review, new); with none ready it says
-    so and when more come back today, and offers no study button.
+- **MUST**: As a learner, I want the study button to offer only what I can study now, so that it never leads to an empty session. _(from chat)_
+  - Done when: a small button in the navigation bar of home and of every deck page shows the
+    number of cards ready now; with none ready there is no button.
 
 ### 4.2 Creating and editing cards
 

@@ -1,6 +1,6 @@
-// A deck: today's cards in it and its sub-decks with the study button, its sub-decks, then all
-// of its cards as one long page, each edited in place (PRODUCT.md 4.2), and always one empty
-// card at the end for the next.
+// A deck: its sub-decks, then all of its cards as one long page, each edited in place
+// (PRODUCT.md 4.2), and always one empty card at the end for the next. The study button in the
+// navigation bar studies the deck with its sub-decks.
 
 import SwiftUI
 
@@ -21,11 +21,6 @@ struct DeckPage: View {
     var body: some View {
         ScrollViewReader { scroller in
             List {
-                Section {
-                    TodayCard(outlook: library.deckOutlooks[deckID]) { path.append(.study(deckID)) }
-                        .bareRow()
-                }
-
                 if creatingDeck || !library.children(of: deckID).isEmpty {
                     Section("Decks") {
                         DeckRows(library: library, parent: deckID, creating: $creatingDeck)
@@ -58,6 +53,11 @@ struct DeckPage: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    if focus == nil {
+                        StudyButton(outlook: library.deckOutlooks[deckID]) { path.append(.study(deckID)) }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     // While writing, the same place ends it, as in Notes.
                     if focus != nil {

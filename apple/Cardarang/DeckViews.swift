@@ -3,66 +3,37 @@
 
 import SwiftUI
 
-/// The main action (PRODUCT.md, principle 1), first on home and on every deck page: how many
-/// cards a session would show now, with the study button; when there are none, when more come.
-struct TodayCard: View {
+/// The main action (PRODUCT.md, principle 1): a small button in the navigation bar, on home and
+/// every deck page, with how many cards a session would show now. Absent when there are none.
+struct StudyButton: View {
     let outlook: Outlook?
     let study: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Today")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if let outlook, outlook.readyCount > 0 {
-                Text(outlook.readyCount == 1 ? "1 card" : "\(outlook.readyCount) cards")
-                    .font(.largeTitle.bold())
-                Text(breakdown(outlook.ready))
-                    .foregroundStyle(.secondary)
-                Button(action: study) {
-                    Label("Study", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+        if let count = outlook?.readyCount, count > 0 {
+            Button(action: study) {
+                // Not a Label: the navigation bar shows a Label's icon only, and the count is
+                // the point.
+                HStack(spacing: 5) {
+                    Image(systemName: "play.fill").font(.caption)
+                    Text("\(count)").monospacedDigit().fontWeight(.semibold)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .padding(.top, 10)
-            } else {
-                // Nothing to press when there is nothing to study.
-                Text(outlook == nil ? " " : "All done for now")
-                    .font(.largeTitle.bold())
-                Text(later)
-                    .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
             }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
-    }
-
-    private func breakdown(_ ready: StudyCounts) -> String {
-        [ready.due > 0 ? "\(ready.due) to review" : nil, ready.new > 0 ? "\(ready.new) new" : nil]
-            .compactMap { $0 }
-            .joined(separator: " · ")
-    }
-
-    private var later: String {
-        switch outlook?.laterToday ?? 0 {
-        case 0: "Nothing more today"
-        case 1: "1 more later today"
-        case let n: "\(n) more later today"
+            .modifier(ProminentGlass())
+            .accessibilityLabel(count == 1 ? "Study 1 card" : "Study \(count) cards")
         }
     }
 }
 
-extension View {
-    /// A section row that shows only its content, edge to edge within the list's margins.
-    func bareRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+/// Liquid Glass from iOS 26, the filled style before it.
+private struct ProminentGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        }
     }
 }
 

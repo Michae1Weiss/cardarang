@@ -1,5 +1,5 @@
-// The first screen: today's cards across all decks with the study button (PRODUCT.md,
-// principle 1), then the top-level decks, and + to create one.
+// The first screen: the top-level decks, the study button for all of them and + for a new deck
+// in the navigation bar (PRODUCT.md, principle 1), and Recently Deleted.
 
 import SwiftUI
 
@@ -10,13 +10,8 @@ struct HomeView: View {
 
     var body: some View {
         List {
-            Section {
-                TodayCard(outlook: library.outlook) { path.append(.study(nil)) }
-                    .bareRow()
-            } footer: {
-                if let failure = library.failure {
-                    Text(failure).foregroundStyle(.red)
-                }
+            if let failure = library.failure {
+                Text(failure).foregroundStyle(.red)
             }
             if creating || !library.decks.isEmpty {
                 Section("Decks") {
@@ -38,6 +33,9 @@ struct HomeView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Cardarang")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                StudyButton(outlook: library.outlook) { path.append(.study(nil)) }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("New deck", systemImage: "plus") { creating = true }
             }
