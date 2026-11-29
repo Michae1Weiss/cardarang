@@ -17,6 +17,8 @@ pub enum CardarangError {
     Empty { what: String },
     #[error("not found")]
     NotFound,
+    #[error("a deck cannot move into itself or one of its sub-decks")]
+    DeckIntoItself,
     #[error("unknown media {id}")]
     UnknownMedia { id: String },
     #[error("not a media id: {id:?}")]
@@ -41,6 +43,7 @@ impl From<core::Error> for CardarangError {
         match e {
             core::Error::Empty(what) => Self::Empty { what: what.to_owned() },
             core::Error::NotFound => Self::NotFound,
+            core::Error::DeckIntoItself => Self::DeckIntoItself,
             core::Error::UnknownMedia(id) => Self::UnknownMedia { id },
             core::Error::InvalidMediaId(id) => Self::InvalidMediaId { id },
             core::Error::UnsupportedMedia => Self::UnsupportedMedia,
@@ -287,6 +290,12 @@ impl CardCollection {
 
     pub fn rename_deck(&self, id: String, name: String, now: Now) -> Result<()> {
         Ok(self.lock().rename_deck(&core::DeckId(id), &name, now.into())?)
+    }
+
+    /// Puts the deck, with its sub-decks and cards, under `parent`; `None` makes it top-level.
+    pub fn move_deck(&self, id: String, parent: Option<String>, now: Now) -> Result<()> {
+        let parent = parent.map(core::DeckId);
+        Ok(self.lock().move_deck(&core::DeckId(id), parent.as_ref(), now.into())?)
     }
 
     /// Deletes the deck, its sub-decks and their cards.

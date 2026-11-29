@@ -67,6 +67,18 @@ fn the_card_underneath_is_the_next_one_in_the_scope() {
 }
 
 #[test]
+fn a_deck_moves_under_another_but_not_into_itself() {
+    let col = CardCollection::open_in_memory().unwrap();
+    let parent = col.create_deck("English".into(), None, MORNING).unwrap();
+    let child = col.create_deck("Idioms".into(), None, MORNING).unwrap();
+
+    col.move_deck(child.clone(), Some(parent.clone()), MORNING).unwrap();
+    let decks = col.decks().unwrap();
+    assert_eq!(decks.iter().find(|d| d.id == child).unwrap().parent, Some(parent.clone()));
+    assert!(matches!(col.move_deck(parent, Some(child), MORNING), Err(CardarangError::DeckIntoItself)));
+}
+
+#[test]
 fn errors_keep_their_kind() {
     let col = CardCollection::open_in_memory().unwrap();
     let deck = col.create_deck("D".into(), None, MORNING).unwrap();

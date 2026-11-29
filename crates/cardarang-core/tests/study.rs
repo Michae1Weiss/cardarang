@@ -216,6 +216,27 @@ fn collection_persists_to_disk() {
 }
 
 #[test]
+fn a_moved_deck_takes_its_cards_and_never_goes_into_itself() {
+    let col = Collection::open_in_memory().unwrap();
+    let languages = col.create_deck("Languages", None, at(MORNING)).unwrap();
+    let german = col.create_deck("German", None, at(MORNING)).unwrap();
+    let sayings = col.create_deck("Sayings", Some(&german), at(MORNING)).unwrap();
+    col.add_card(&sayings, &Side::text("Das ist mir Wurst."), &Side::text("I don't care."), at(MORNING)).unwrap();
+
+    col.move_deck(&german, Some(&languages), at(MORNING)).unwrap();
+    assert_eq!(col.card_count(Some(&languages)).unwrap(), 1);
+    let moved = col.decks().unwrap().into_iter().find(|d| d.id == german).unwrap();
+    assert_eq!(moved.parent, Some(languages.clone()));
+
+    assert!(matches!(col.move_deck(&german, Some(&german), at(MORNING)), Err(Error::DeckIntoItself)));
+    assert!(matches!(col.move_deck(&languages, Some(&sayings), at(MORNING)), Err(Error::DeckIntoItself)));
+
+    col.move_deck(&german, None, at(MORNING)).unwrap();
+    assert_eq!(col.card_count(Some(&languages)).unwrap(), 0);
+    assert_eq!(col.card_count(Some(&german)).unwrap(), 1);
+}
+
+#[test]
 fn deleting_a_deck_removes_sub_decks_and_cards() {
     let mut col = Collection::open_in_memory().unwrap();
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();

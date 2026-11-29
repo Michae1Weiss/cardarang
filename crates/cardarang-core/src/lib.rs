@@ -22,6 +22,8 @@ pub enum Error {
     Empty(&'static str),
     #[error("not found")]
     NotFound,
+    #[error("a deck cannot move into itself or one of its sub-decks")]
+    DeckIntoItself,
     #[error("unknown media {0}")]
     UnknownMedia(String),
     #[error("not a media id: {0:?}")]

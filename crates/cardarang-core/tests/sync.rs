@@ -164,6 +164,22 @@ fn deletion_propagates() {
 }
 
 #[test]
+fn a_moved_deck_arrives_moved() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let english = laptop.create_deck("English", None, at(MORNING)).unwrap();
+    let idioms = laptop.create_deck("Idioms", None, at(MORNING)).unwrap();
+    laptop.add_card(&idioms, &Side::text("a piece of cake"), &Side::text("ein Kinderspiel"), at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    laptop.move_deck(&idioms, Some(&english), at(MORNING + 1000)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    assert_eq!(phone.card_count(Some(&english)).unwrap(), 1);
+}
+
+#[test]
 fn nested_decks_sync_in_any_order() {
     let (mut server, mut laptop, mut phone) = setup();
     let parent = laptop.create_deck("Languages", None, at(MORNING)).unwrap();

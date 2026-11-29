@@ -190,6 +190,36 @@ impl Collection {
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
 
+    /// Puts the deck, with its sub-decks and cards, under `parent`; `None` makes it top-level.
+    ///
+    /// # Errors
+    /// [`Error::DeckIntoItself`] when `parent` is the deck or one of its sub-decks;
+    /// [`Error::NotFound`] when either deck does not exist.
+    pub fn move_deck(&self, id: &DeckId, parent: Option<&DeckId>, now: Now) -> Result<()> {
+        if let Some(parent) = parent {
+            let (exists, inside): (bool, bool) = self.db.query_row(
+                &format!(
+                    "{SCOPE_CTE}
+                     SELECT EXISTS (SELECT 1 FROM decks WHERE id = ?2 AND deleted = 0),
+                            EXISTS (SELECT 1 FROM scope WHERE id = ?2)"
+                ),
+                params![id.0, parent.0],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if inside {
+                return Err(Error::DeckIntoItself);
+            }
+            if !exists {
+                return Err(Error::NotFound);
+            }
+        }
+        let changed = self.db.execute(
+            "UPDATE decks SET parent_id = ?2, modified_ms = ?3, usn = -1 WHERE id = ?1 AND deleted = 0",
+            params![id.0, parent.map(|p| &p.0), now.ms],
+        )?;
+        if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
+    }
+
     /// Deletes the deck together with its sub-decks and all of their cards.
     pub fn delete_deck(&mut self, id: &DeckId, now: Now) -> Result<()> {
         let tx = self.db.transaction()?;
