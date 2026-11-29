@@ -17,3 +17,4 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 sha2 = "0.11.2"
 imagesize = "0.15.0"
 tempfile = "3.27.0"
+uniffi = "0.33.0"

@@ -23,3 +23,8 @@ run file="target/demo.sqlite":
 shot png open="" file="target/demo.sqlite":
     cargo build -q -p cardarang-linux
     CARDARANG_DATA={{file}} CARDARANG_OPEN={{open}} CARDARANG_SCREENSHOT={{png}} target/debug/cardarang
+
+# Generate the Swift bindings into target/swift, to check what Swift sees
+swift:
+    cargo build -q -p cardarang-ffi
+    cargo run -q -p uniffi-bindgen -- generate --library target/debug/libcardarang_ffi.so --language swift --out-dir target/swift
