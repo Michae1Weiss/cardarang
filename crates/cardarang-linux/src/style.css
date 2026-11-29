@@ -1,0 +1,73 @@
+/* Study screen */
+
+.flashcard {
+  background-color: var(--card-bg-color);
+  color: var(--card-fg-color);
+  border-radius: 28px;
+  box-shadow: 0 1px 2px alpha(black, 0.06), 0 12px 36px alpha(black, 0.10);
+}
+
+.flashcard .face {
+  padding: 40px 36px;
+}
+
+.card-text {
+  font-size: 30px;
+  font-weight: 600;
+}
+
+.card-question {
+  font-size: 16px;
+  opacity: 0.55;
+}
+
+.tint {
+  border-radius: 28px;
+}
+
+.tint.knew {
+  background-color: alpha(var(--success-color), 0.14);
+  box-shadow: inset 0 0 0 3px var(--success-color);
+}
+
+.tint.forgot {
+  background-color: alpha(var(--error-color), 0.14);
+  box-shadow: inset 0 0 0 3px var(--error-color);
+}
+
+.stamp {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  margin: 24px 28px;
+}
+
+.tint.knew .stamp { color: var(--success-color); }
+.tint.forgot .stamp { color: var(--error-color); }
+
+.answer-button {
+  min-width: 76px;
+  min-height: 76px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.answer-button image { -gtk-icon-size: 30px; }
+.answer-button.knew { color: var(--success-color); }
+.answer-button.forgot { color: var(--error-color); }
+
+.hint {
+  font-size: 0.9em;
+}
+
+/* Home and deck pages */
+
+.study-button {
+  min-height: 60px;
+  font-size: 1.25em;
+  font-weight: 700;
+}
+
+.stats {
+  font-size: 0.95em;
+}

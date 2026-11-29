@@ -1,0 +1,17 @@
+# Architecture decision records
+
+One file per decision that shapes the project, in a short
+[MADR](https://adr.github.io/madr/) form: context, the options considered, the decision and its
+consequences. Numbered in order. A record is not edited once accepted: a later decision gets a
+new record, and the old one's status becomes "superseded by NNNN".
+
+New record: copy [template.md](template.md), take the next number, add a row below.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-rust-core-native-front-ends.md) | A Rust core shared by a native front end per platform | accepted |
+| [0002](0002-review-log-is-the-truth.md) | The review log is the source of truth; schedules are a cache | accepted |
+| [0003](0003-offline-first-sync.md) | Offline-first sync: full copy per device, last-writer-wins, reviews as a set | accepted |
+| [0004](0004-binary-grading.md) | Two grades with FSRS: knew it or not | accepted |
+| [0005](0005-one-home-per-kind-of-information.md) | One home per kind of information | accepted |
+| [0006](0006-ai-working-rails.md) | How AI assistants work here | accepted |

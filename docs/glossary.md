@@ -1,0 +1,52 @@
+# Glossary
+
+The project's terms. Code uses the same words (snake case), so a term can be searched in both.
+
+**card**
+: A front and a back in one deck. Its id is a UUID v7.
+
+**draft**
+: A card with a front but no back yet: captured quickly, explained later. Not studied until it
+  has a back.
+
+**deck**
+: A named group of cards. Decks nest: a deck's **scope** is the deck and every deck beneath it;
+  `scope: None` means all decks.
+
+**review**
+: One answer to one card: the grade, when, and the UTC offset at the time. Reviews are the
+  record everything else is derived from (ADR 0002).
+
+**grade** (`Answer`)
+: `Knew` (swipe right) or `Forgot` (swipe left), FSRS grades 3 and 1 (ADR 0004).
+
+**schedule**
+: A card's FSRS memory state (stability, difficulty), its last review and its due time; a cache
+  rebuilt by **replaying** the card's reviews.
+
+**new card**
+: A card with no reviews. At most 20 are introduced per study day, across all decks.
+
+**due**
+: A card whose due time has passed. A card due within the **learn-ahead** window (20 minutes)
+  may be shown early so a session does not stall on one card.
+
+**study day**
+: The day as the learner sees it: it starts at 04:00 local time, so a late-night session still
+  counts as today.
+
+**session**
+: Studying until no card is left for now, in one deck's scope or all decks.
+
+**collection**
+: Everything of one user (decks, cards, reviews, schedules) in one SQLite file. The server holds
+  a collection too.
+
+**usn** (update sequence number)
+: Which sync changed a row last. `-1` (**pending**) marks a local change not yet pushed.
+
+**tombstone**
+: A deleted row kept with `deleted = 1`, so the deletion syncs like any other change.
+
+**the owner**
+: The person this app is built for and who decides about it.
