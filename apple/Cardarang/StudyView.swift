@@ -91,13 +91,16 @@ struct StudyView: View {
         // Grows from 94 % to full size as the card on top moves half the width away.
         let grow = min(abs(offset.width) / (width * 0.5), 1)
         return ZStack {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
-                .frame(maxWidth: cardWidth)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .scaleEffect(0.94 + 0.06 * grow)
+            if let next = session.underneath {
+                // Drawn as it will be shown, so replacing the thrown card with it changes nothing.
+                CardView(card: next.card, revealed: next.answer != nil, answer: next.answer, pull: 0)
+                    .frame(maxWidth: cardWidth)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                    .scaleEffect(0.94 + 0.06 * grow)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
 
             CardView(card: face.card, revealed: revealed, answer: face.answer, pull: offset.width / (width * throwFraction))
                 .frame(maxWidth: cardWidth)
@@ -107,10 +110,9 @@ struct StudyView: View {
                 .rotationEffect(.degrees(Double(offset.width / width) * 16))
                 .onTapGesture(perform: toggleReveal)
                 .gesture(drag)
-                // A new identity per showing: the next card is inserted in place, fading in,
-                // instead of animating back from where the last one was thrown.
+                // A new identity per showing, so the next card is inserted in place instead of
+                // animating back from where the last one was thrown.
                 .id(face.token)
-                .transition(.opacity)
         }
     }
 
@@ -169,7 +171,8 @@ struct StudyView: View {
         } completion: {
             Task {
                 await stored.value
-                show(session.face, revealed: revealNext)
+                // An answered card met again going forward is shown uncovered, as going back does.
+                show(session.face, revealed: session.face?.answer != nil || revealNext)
                 throwing = false
                 if session.face == nil { await library.refresh() }
             }
@@ -183,8 +186,11 @@ struct StudyView: View {
         show(session.face, revealed: true)
     }
 
+    /// Without animation: the card underneath already looks like `next`.
     private func show(_ next: StudySession.Face?, revealed: Bool) {
-        withAnimation(.easeOut(duration: 0.15)) {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
             face = next
             offset = .zero
             self.revealed = revealed

@@ -24,11 +24,15 @@ struct CardView: View {
             Divider().padding(.horizontal, 24)
             MarkdownText(card.back.text)
                 .font(.title3)
-                .padding(12)
-                // The note sits on the answer's own frame, so it covers answers of any length.
-                .overlay { StickyNote(peeled: revealed) }
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Over the whole back, so no answer shows around it whatever its length.
+                .overlay {
+                    StickyNote(peeled: revealed)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 26)
+                        .padding(.bottom, 22)
+                }
         }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -82,7 +86,7 @@ struct CardView: View {
     }
 }
 
-/// A yellow sticky note with a strip of tape, at least note-sized, over whatever it overlays.
+/// A yellow sticky note with a strip of tape, filling whatever it overlays.
 private struct StickyNote: View {
     let peeled: Bool
 
@@ -105,9 +109,8 @@ private struct StickyNote: View {
                     .rotationEffect(.degrees(3))
                     .offset(y: -11)
             }
-            .frame(minWidth: 190, minHeight: 160)
-            .rotationEffect(.degrees(peeled ? 7 : -2.4))
-            .offset(y: peeled ? 48 : 0)
+            .rotationEffect(.degrees(peeled ? 4 : -1))
+            .offset(y: peeled ? 90 : 0)
             .opacity(peeled ? 0 : 1)
             .allowsHitTesting(false)
     }

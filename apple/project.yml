@@ -53,3 +53,19 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+schemes:
+  Cardarang:
+    build:
+      targets:
+        Cardarang: all
+      # Before Xcode plans the build: it copies the XCFramework's headers before any target
+      # runs, so a script in a target alone would leave the first build after a core change
+      # compiling against the previous header. A failing pre-action does not stop the build;
+      # the CardarangCore target runs the script again and fails it.
+      preActions:
+        - script: '"$PROJECT_DIR/build-core.sh"'
+          settingsTarget: Cardarang
+    run:
+      config: Debug
+    archive:
+      config: Release

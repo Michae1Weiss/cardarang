@@ -30,14 +30,19 @@ final class StudySession {
     private(set) var position: Int?
     /// The core's next card; `nil` when nothing is left for now.
     private(set) var live: Card?
+    /// What follows the shown card, drawn underneath it.
+    private(set) var underneath: Face?
 
     init(library: Library) {
         self.library = library
     }
 
-    var face: Face? {
-        if let position {
-            return Face(card: history[position].card, answer: history[position].answer)
+    var face: Face? { face(at: position) }
+
+    /// The answered card at `index`, or the live card when `index` is past the answered ones.
+    private func face(at index: Int?) -> Face? {
+        if let index, index < history.count {
+            return Face(card: history[index].card, answer: history[index].answer)
         }
         return live.map { Face(card: $0, answer: nil) }
     }
@@ -48,6 +53,7 @@ final class StudySession {
         if let next = await library.run({ try $0.nextCard(scope: nil, now: .current) }) {
             live = next
         }
+        await findUnderneath()
     }
 
     /// Grades the shown card and moves on: to the next answered card when going forward again
@@ -65,6 +71,7 @@ final class StudySession {
                 live = stored
             }
             self.position = position + 1 < history.count ? position + 1 : nil
+            await findUnderneath()
         } else if let card = live {
             let stored = await library.run { collection in
                 let slot = try collection.answer(card: card.id, answer: answer, now: .current)
@@ -73,11 +80,28 @@ final class StudySession {
             guard let (slot, next) = stored else { return }
             history.append(Answered(card: card, slot: slot, answer: answer))
             live = next
+            await findUnderneath()
         }
     }
 
     func back() {
         guard canGoBack else { return }
-        position = (position ?? history.count) - 1
+        let previous = (position ?? history.count) - 1
+        position = previous
+        underneath = face(at: previous + 1)
+    }
+
+    /// Going forward through answered cards, the next is known; on the live card the core
+    /// guesses which card follows it.
+    private func findUnderneath() async {
+        if let position {
+            underneath = face(at: position + 1)
+        } else if let live {
+            let shown = live.id
+            let next = await library.run { try $0.nextCardAfter(scope: nil, shown: shown, now: .current) } ?? nil
+            underneath = next.map { Face(card: $0, answer: nil) }
+        } else {
+            underneath = nil
+        }
     }
 }
