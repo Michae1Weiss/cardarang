@@ -335,6 +335,15 @@ impl CardCollection {
         Ok(self.lock().delete_card(&core::CardId(id), now.into())?)
     }
 
+    /// Cards deleted at `since_ms` or later whose deck still exists, the latest deletion first.
+    pub fn deleted_cards(&self, since_ms: i64) -> Result<Vec<Card>> {
+        Ok(self.lock().deleted_cards(since_ms)?.into_iter().map(Card::from).collect())
+    }
+
+    pub fn restore_card(&self, id: String, now: Now) -> Result<()> {
+        Ok(self.lock().restore_card(&core::CardId(id), now.into())?)
+    }
+
     pub fn card(&self, id: String) -> Result<Card> {
         Ok(self.lock().card(&core::CardId(id))?.into())
     }

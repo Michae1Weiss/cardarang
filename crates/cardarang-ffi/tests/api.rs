@@ -79,6 +79,18 @@ fn a_deck_moves_under_another_but_not_into_itself() {
 }
 
 #[test]
+fn a_deleted_card_is_listed_and_restored() {
+    let col = CardCollection::open_in_memory().unwrap();
+    let deck = col.create_deck("German".into(), None, MORNING).unwrap();
+    let card = col.add_card(deck, text("die Ausrede"), text("the excuse"), MORNING).unwrap();
+
+    col.delete_card(card.clone(), later(1)).unwrap();
+    assert_eq!(col.deleted_cards(MORNING.ms).unwrap().iter().map(|c| c.id.clone()).collect::<Vec<_>>(), vec![card.clone()]);
+    col.restore_card(card.clone(), later(2)).unwrap();
+    assert_eq!(col.card(card).unwrap().front, text("die Ausrede"));
+}
+
+#[test]
 fn errors_keep_their_kind() {
     let col = CardCollection::open_in_memory().unwrap();
     let deck = col.create_deck("D".into(), None, MORNING).unwrap();

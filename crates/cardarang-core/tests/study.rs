@@ -281,6 +281,29 @@ fn a_moved_deck_takes_its_cards_and_never_goes_into_itself() {
 }
 
 #[test]
+fn a_deleted_card_can_be_restored_while_its_deck_exists() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let german = col.create_deck("German", None, at(MORNING)).unwrap();
+    let english = col.create_deck("English", None, at(MORNING)).unwrap();
+    let kept = col.add_card(&german, &Side::text("die Ausrede"), &Side::text("the excuse"), at(MORNING)).unwrap();
+    let lost = col.add_card(&english, &Side::text("a piece of cake"), &Side::text("ein Kinderspiel"), at(MORNING)).unwrap();
+
+    col.delete_card(&kept, at(MORNING + MINUTE)).unwrap();
+    col.delete_card(&lost, at(MORNING + 2 * MINUTE)).unwrap();
+    assert_eq!(col.deleted_cards(MORNING).unwrap().len(), 2);
+    assert_eq!(col.deleted_cards(MORNING + 2 * MINUTE).unwrap().len(), 1, "older deletions fall out");
+
+    col.delete_deck(&english, at(MORNING + 3 * MINUTE)).unwrap();
+    let listed: Vec<_> = col.deleted_cards(MORNING).unwrap().into_iter().map(|c| c.id).collect();
+    assert_eq!(listed, vec![kept.clone()], "a card whose deck is gone is not offered");
+    assert!(matches!(col.restore_card(&lost, at(MORNING + 4 * MINUTE)), Err(Error::NotFound)));
+
+    col.restore_card(&kept, at(MORNING + 4 * MINUTE)).unwrap();
+    assert_eq!(col.card(&kept).unwrap().front.text, "die Ausrede");
+    assert!(col.deleted_cards(MORNING).unwrap().is_empty());
+}
+
+#[test]
 fn deleting_a_deck_removes_sub_decks_and_cards() {
     let mut col = Collection::open_in_memory().unwrap();
     let lang = col.create_deck("Languages", None, at(MORNING)).unwrap();

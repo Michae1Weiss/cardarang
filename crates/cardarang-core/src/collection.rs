@@ -318,6 +318,32 @@ impl Collection {
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
 
+    /// Cards deleted at `since_ms` or later whose deck still exists, the latest deletion first:
+    /// a "Recently Deleted" list. A deleted card stays as a tombstone for sync, so it can return.
+    pub fn deleted_cards(&self, since_ms: i64) -> Result<Vec<Card>> {
+        let mut stmt = self.db.prepare(&format!(
+            "SELECT {CARD_COLUMNS} FROM cards c JOIN decks d ON d.id = c.deck_id
+             WHERE c.deleted = 1 AND d.deleted = 0 AND c.modified_ms >= ?1
+             ORDER BY c.modified_ms DESC, c.id"
+        ))?;
+        let cards = stmt.query_map([since_ms], card_from_row)?;
+        Ok(cards.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Brings a deleted card back, a change later than its deletion, so it syncs like an edit.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] when the card is not deleted or its deck is.
+    pub fn restore_card(&self, id: &CardId, now: Now) -> Result<()> {
+        let changed = self.db.execute(
+            "UPDATE cards SET deleted = 0, modified_ms = ?2, usn = -1
+             WHERE id = ?1 AND deleted = 1
+               AND deck_id IN (SELECT id FROM decks WHERE deleted = 0)",
+            params![id.0, now.ms],
+        )?;
+        if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
+    }
+
     pub fn card(&self, id: &CardId) -> Result<Card> {
         self.db
             .query_row(

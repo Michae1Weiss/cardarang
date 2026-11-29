@@ -180,6 +180,25 @@ fn a_moved_deck_arrives_moved() {
 }
 
 #[test]
+fn a_restored_card_comes_back_on_every_device() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let deck = laptop.create_deck("German", None, at(MORNING)).unwrap();
+    let card = laptop.add_card(&deck, &Side::text("die Ausrede"), &Side::text("the excuse"), at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    phone.delete_card(&card, at(MORNING + 1000)).unwrap();
+    phone.sync(&mut server).unwrap();
+    laptop.sync(&mut server).unwrap();
+    assert_eq!(laptop.card_count(None).unwrap(), 0);
+
+    laptop.restore_card(&card, at(MORNING + 2000)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+    assert_eq!(phone.card_count(None).unwrap(), 1);
+}
+
+#[test]
 fn nested_decks_sync_in_any_order() {
     let (mut server, mut laptop, mut phone) = setup();
     let parent = laptop.create_deck("Languages", None, at(MORNING)).unwrap();
