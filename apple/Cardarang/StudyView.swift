@@ -9,6 +9,9 @@ struct StudyView: View {
     @State private var session: StudySession
     /// The card on screen; it stays while thrown, until the session's next face replaces it.
     @State private var face: StudySession.Face?
+    /// The card under `face`, replaced together with it: the session moves on while the card
+    /// is still in the air, and the one underneath must not change before it has landed.
+    @State private var below: StudySession.Face?
     @State private var started = false
     @State private var revealed = Debug.reveal
     @State private var offset = CGSize(width: Debug.drag, height: 0)
@@ -83,6 +86,7 @@ struct StudyView: View {
         .task {
             await session.start()
             face = session.face
+            below = session.underneath
             started = true
         }
     }
@@ -91,7 +95,7 @@ struct StudyView: View {
         // Grows from 94 % to full size as the card on top moves half the width away.
         let grow = min(abs(offset.width) / (width * 0.5), 1)
         return ZStack {
-            if let next = session.underneath {
+            if let next = below {
                 // Drawn as it will be shown, so replacing the thrown card with it changes nothing.
                 CardView(card: next.card, revealed: next.answer != nil, answer: next.answer, pull: 0)
                     .frame(maxWidth: cardWidth)
@@ -192,6 +196,7 @@ struct StudyView: View {
         instant.disablesAnimations = true
         withTransaction(instant) {
             face = next
+            below = session.underneath
             offset = .zero
             self.revealed = revealed
         }
