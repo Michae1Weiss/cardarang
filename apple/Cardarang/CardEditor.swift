@@ -1,9 +1,10 @@
-// A card on a deck page, edited in place (PRODUCT.md, principle 6): the front on top, the back
-// below, as in a session but uncovered. A side shows its Markdown until tapped, then its text.
+// A card on a deck page, edited in place (PRODUCT.md, principle 6). Shaped like the card in a
+// session: at least square, the front at the top, the back filling the rest, uncovered. A side
+// shows its Markdown until tapped, then its text.
 
 import SwiftUI
 
-/// Which side of which slot has the keyboard; the deck page moves it with Next.
+/// Which side of which slot has the keyboard; the deck page moves it with Next and +.
 enum CardField: Hashable {
     case front(UUID)
     case back(UUID)
@@ -12,25 +13,24 @@ enum CardField: Hashable {
 struct CardEditor: View {
     @Bindable var slot: CardSlot
     let focus: FocusState<CardField?>.Binding
+    @State private var width: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            SideEditor(text: $slot.front, placeholder: "Front", font: .title3.weight(.semibold),
-                       field: .front(slot.id), focus: focus)
-            Divider().padding(.horizontal, 16)
-            SideEditor(text: $slot.back, placeholder: slot.isDraft ? "Back · draft" : "Back", font: .body,
-                       field: .back(slot.id), focus: focus)
+            SideEditor(text: $slot.front, placeholder: slot.card == nil ? "New card" : "Front",
+                       font: .title2.weight(.semibold), field: .front(slot.id), focus: focus, fills: false)
+                .padding(.top, 20)
+            Divider().padding(.horizontal, 24)
+            SideEditor(text: $slot.back, placeholder: "Back", font: .title3,
+                       field: .back(slot.id), focus: focus, fills: true)
         }
+        .frame(maxWidth: .infinity, minHeight: width)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
-        .overlay {
-            if slot.isDraft {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-            }
-        }
+        .overlay { outline }
         .overlay(alignment: .topTrailing) {
             if slot.isDraft {
                 Text("Draft")
@@ -39,8 +39,18 @@ struct CardEditor: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Color.orange.opacity(0.14), in: .capsule)
-                    .padding(8)
+                    .padding(14)
             }
+        }
+    }
+
+    /// Dashed: orange around a draft, grey around the empty card that takes the next one.
+    @ViewBuilder
+    private var outline: some View {
+        if slot.isDraft || slot.card == nil {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(slot.isDraft ? Color.orange : Color(.separator),
+                              style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
         }
     }
 }
@@ -51,6 +61,8 @@ private struct SideEditor: View {
     let font: Font
     let field: CardField
     let focus: FocusState<CardField?>.Binding
+    /// The back takes the card's remaining height; the front only its text's.
+    let fills: Bool
 
     var body: some View {
         let editing = focus.wrappedValue == field || text.isEmpty
@@ -68,11 +80,13 @@ private struct SideEditor: View {
                 MarkdownText(text)
                     .font(font)
                     .frame(maxWidth: .infinity)
-                    .contentShape(.rect)
-                    .onTapGesture { focus.wrappedValue = field }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil)
+        // The whole side, not only its text, takes the tap: the back is mostly empty space.
+        .contentShape(.rect)
+        .onTapGesture { focus.wrappedValue = field }
     }
 }

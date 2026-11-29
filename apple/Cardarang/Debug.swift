@@ -22,8 +22,6 @@ enum Debug {
     static let openDeck = environment["CARDARANG_OPEN"].flatMap { open in
         open.hasPrefix("deck:") ? String(open.dropFirst(5)) : nil
     }
-    /// `CARDARANG_BLANKS=1` adds empty cards to the first deck page opened.
-    static let addBlanks = environment["CARDARANG_BLANKS"] == "1"
     /// `CARDARANG_REVEAL=1` uncovers the first card.
     static let reveal = environment["CARDARANG_REVEAL"] == "1"
     /// `CARDARANG_DRAG=<points>` holds the first card dragged that far, negative to the left.

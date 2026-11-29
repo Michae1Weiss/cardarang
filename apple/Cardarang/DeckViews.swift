@@ -1,18 +1,65 @@
-// The pieces home and a deck page share: a row per deck with its menu (rename in place, move,
-// delete), the row that creates a deck, and the study button with today's count.
+// The pieces home and a deck page share: the study bar at the bottom, a row per deck with its
+// menu (rename in place, move, delete), and the row a new deck's name is typed into.
 
 import SwiftUI
 
-/// The decks under `parent` (`nil` for the top level), then a row to create one there.
+/// The main action (PRODUCT.md, principle 1): one full-width button at the bottom of home and of
+/// every deck page, in reach of the thumb, with today's count in it. It never moves (principle 2).
+struct StudyBar: View {
+    let counts: StudyCounts?
+    let action: () -> Void
+
+    var body: some View {
+        let total = counts.map { Int($0.due + $0.new) }
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(total == 0 ? "Nothing to study" : "Study")
+                    .font(.headline)
+                if let total, total > 0 {
+                    Text("\(total)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 2)
+                        .background(.white.opacity(0.25), in: .capsule)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        }
+        .modifier(ProminentGlass())
+        .controlSize(.large)
+        .disabled((total ?? 0) == 0)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 4)
+    }
+}
+
+/// Liquid Glass from iOS 26, the filled style before it.
+private struct ProminentGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// The decks under `parent` (`nil` for the top level); while `creating`, first a row to name a
+/// new one there.
 struct DeckRows: View {
     let library: Library
     let parent: String?
+    @Binding var creating: Bool
 
     var body: some View {
+        if creating {
+            NewDeckRow(library: library, parent: parent, creating: $creating)
+        }
         ForEach(library.children(of: parent), id: \.id) { deck in
             DeckRow(library: library, deck: deck)
         }
-        NewDeckRow(library: library, parent: parent)
     }
 }
 
@@ -39,7 +86,15 @@ private struct DeckRow: View {
             } else {
                 NavigationLink(value: Route.deck(deck.id)) {
                     HStack {
-                        Text(deck.name)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(deck.name)
+                            let subDecks = library.children(of: deck.id).count
+                            if subDecks > 0 {
+                                Text(subDecks == 1 ? "1 deck" : "\(subDecks) decks")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         let due = library.deckCounts[deck.id].map { $0.due + $0.new } ?? 0
                         if due > 0 {
@@ -101,55 +156,28 @@ extension View {
     }
 }
 
+/// Focused as it appears; Return creates the deck, an empty name or leaving the row cancels.
 private struct NewDeckRow: View {
     let library: Library
     let parent: String?
+    @Binding var creating: Bool
     @State private var name = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
-        HStack {
-            Image(systemName: "plus").foregroundStyle(.secondary)
-            TextField(parent == nil ? "New deck" : "New sub-deck", text: $name)
-                // Deck names are often German or English words that autocorrect would change.
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit {
-                    let typed = name
-                    name = ""
-                    Task { await library.createDeck(typed, parent: parent) }
-                }
-        }
-    }
-}
-
-/// The main action (PRODUCT.md, principle 1) with today's count below it.
-struct StudyButton: View {
-    let counts: StudyCounts?
-    let action: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Button(action: action) {
-                Text("Study")
-                    .font(.title2.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+        TextField(parent == nil ? "Deck name" : "Sub-deck name", text: $name)
+            // Deck names are often German or English words that autocorrect would change.
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .focused($focused)
+            .onAppear { focused = true }
+            .onSubmit {
+                creating = false
+                let typed = name
+                Task { await library.createDeck(typed, parent: parent) }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            Text(summary)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var summary: String {
-        // A space keeps the line's height while loading, so nothing moves (principle 2).
-        guard let counts else { return " " }
-        return switch counts.due + counts.new {
-        case 0: "Nothing to study for now"
-        case 1: "1 card for today"
-        case let n: "\(n) cards for today"
-        }
+            .onChange(of: focused) { _, now in
+                if !now && name.trimmingCharacters(in: .whitespaces).isEmpty { creating = false }
+            }
     }
 }
