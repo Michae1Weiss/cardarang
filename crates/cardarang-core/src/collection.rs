@@ -21,6 +21,14 @@ use crate::{Error, Result, schema};
 const LEARN_AHEAD_MS: i64 = 20 * 60_000;
 
 const DEFAULT_NEW_PER_DAY: i64 = 20;
+
+/// The card `c` may be shown before its due time by the learn-ahead window: its latest answer
+/// is Forgot and it is its only Forgot since `?4`, the study day's start.
+const BROUGHT_BACK_EARLY: &str = "(
+    (SELECT g.answer FROM graded_reviews g WHERE g.card_id = c.id
+     ORDER BY g.reviewed_ms DESC, g.created_ms DESC LIMIT 1) = 1
+    AND (SELECT COUNT(*) FROM graded_reviews g WHERE g.card_id = c.id
+         AND g.answer = 1 AND g.reviewed_ms >= ?4) = 1)";
 const DEFAULT_RETENTION: f32 = 0.9;
 
 /// Another process (the MCP server, the app) may hold the write lock this long.
@@ -331,6 +339,22 @@ impl Collection {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What a session started now would show, before any answer: cards due now or brought back
+    /// early, and new cards within today's limit. `scope = None` means all decks.
+    pub fn ready_counts(&self, scope: Option<&DeckId>, now: Now) -> Result<StudyCounts> {
+        let due: i64 = self.db.query_row(
+            &format!(
+                "{SCOPE_CTE}
+                 SELECT COUNT(*) FROM cards c JOIN schedules s ON s.card_id = c.id
+                 WHERE {STUDYABLE} AND c.deck_id IN scope
+                   AND (s.due_ms <= ?2 OR (s.due_ms <= ?3 AND {BROUGHT_BACK_EARLY}))"
+            ),
+            params![scope.map(|d| &d.0), now.ms, now.ms + LEARN_AHEAD_MS, now.day_start()],
+            |r| r.get(0),
+        )?;
+        Ok(StudyCounts { due: due as u32, new: self.study_counts(scope, now)?.new })
+    }
+
     /// Counts for the rest of today; `scope = None` means all decks.
     pub fn study_counts(&self, scope: Option<&DeckId>, now: Now) -> Result<StudyCounts> {
         let scope = scope.map(|d| &d.0);
@@ -599,11 +623,7 @@ impl Collection {
                      FROM cards c JOIN schedules s ON s.card_id = c.id
                      WHERE {STUDYABLE} AND c.deck_id IN scope AND s.due_ms <= ?2
                        AND (?3 IS NULL OR c.id <> ?3)
-                       AND (?4 IS NULL OR (
-                           (SELECT g.answer FROM graded_reviews g WHERE g.card_id = c.id
-                            ORDER BY g.reviewed_ms DESC, g.created_ms DESC LIMIT 1) = 1
-                           AND (SELECT COUNT(*) FROM graded_reviews g WHERE g.card_id = c.id
-                                AND g.answer = 1 AND g.reviewed_ms >= ?4) = 1))
+                       AND (?4 IS NULL OR {BROUGHT_BACK_EARLY})
                      ORDER BY s.due_ms, c.id LIMIT 1"
                 ),
                 params![scope, before_ms, skip, early_since],

@@ -72,6 +72,32 @@ fn a_session_ends_however_often_a_card_is_forgotten() {
 }
 
 #[test]
+fn ready_counts_hold_only_what_a_session_would_show_now() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let lapsed = col.add_card(&deck, &Side::text("die Ausrede"), &Side::text("the excuse"), at(MORNING)).unwrap();
+    let relearned = col.add_card(&deck, &Side::text("Feierabend"), &Side::text("after work"), at(MORNING)).unwrap();
+    col.add_card(&deck, &Side::text("das Fernweh"), &Side::text("wanderlust"), at(MORNING)).unwrap();
+
+    col.answer(&lapsed, Answer::Forgot, at(MORNING)).unwrap();
+    col.answer(&relearned, Answer::Forgot, at(MORNING)).unwrap();
+    col.answer(&relearned, Answer::Knew, at(MORNING + 5_000)).unwrap();
+
+    // The first lapse is brought back early; the card known again waits; one card is new.
+    let now = at(MORNING + 10_000);
+    assert_eq!(col.ready_counts(None, now).unwrap(), StudyCounts { due: 1, new: 1 });
+    assert_eq!(col.study_counts(None, now).unwrap(), StudyCounts { due: 2, new: 1 });
+
+    let mut shown = 0;
+    while let Some(card) = col.next_card(None, now).unwrap() {
+        col.answer(&card.id, Answer::Knew, now).unwrap();
+        shown += 1;
+    }
+    assert_eq!(shown, 2);
+    assert_eq!(col.ready_counts(None, now).unwrap().total(), 0);
+}
+
+#[test]
 fn known_card_is_due_again_on_a_later_day() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("Facts", None, at(MORNING)).unwrap();

@@ -344,6 +344,12 @@ impl CardCollection {
         Ok(cards.into_iter().map(Card::from).collect())
     }
 
+    /// What a session started now would show; `study_counts` counts the rest of today.
+    pub fn ready_counts(&self, scope: Option<String>, now: Now) -> Result<StudyCounts> {
+        let counts = self.lock().ready_counts(scope.map(core::DeckId).as_ref(), now.into())?;
+        Ok(StudyCounts { due: counts.due, new: counts.new })
+    }
+
     pub fn study_counts(&self, scope: Option<String>, now: Now) -> Result<StudyCounts> {
         let counts = self.lock().study_counts(scope.map(core::DeckId).as_ref(), now.into())?;
         Ok(StudyCounts { due: counts.due, new: counts.new })
