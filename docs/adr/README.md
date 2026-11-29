@@ -15,3 +15,6 @@ New record: copy [template.md](template.md), take the next number, add a row bel
 | [0004](0004-binary-grading.md) | Two grades with FSRS: knew it or not | accepted |
 | [0005](0005-one-home-per-kind-of-information.md) | One home per kind of information | accepted |
 | [0006](0006-ai-working-rails.md) | How AI assistants work here | accepted |
+| [0007](0007-content-model.md) | Content model: Markdown text, attached media, drafts, reviews by slot | accepted |
+| [0008](0008-mcp-server.md) | MCP: one tool layer over the core, local over stdio first, remote with OAuth later | accepted |
+| [0009](0009-apple-apps.md) | Apple apps: SwiftUI over the core through UniFFI, iPhone first | accepted |

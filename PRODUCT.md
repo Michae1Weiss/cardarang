@@ -48,6 +48,8 @@ simple and free on every platform. _(from chat)_
 5. **Offline first.** Every device works without a connection; sync is invisible. _(from chat)_
 6. **Edit in place.** A deck is one long page of whole cards that you read and edit right
    there. No list of titles that opens a pop-up or a detail view of one card.
+7. **Uncover, don't flip.** A card shows the front on top and the back below; while studying
+   the back is covered until you tap. The card looks the same in a deck and in a session.
 
 ## 4. Use cases
 
@@ -59,7 +61,7 @@ simple and free on every platform. _(from chat)_
 ### 4.1 Studying
 
 - **MUST**: As a learner, I want to start today's session with one tap, so that studying takes no decisions. _(from chat)_
-- **MUST**: As a learner, I want to reveal the answer by tapping the card or pressing Space, and hide it again, so that I can check the question again. _(from chat)_
+- **MUST**: As a learner, I want to uncover the answer by tapping the card or pressing Space, and cover it again, so that I can check the question again. _(from chat)_
 - **MUST**: As a learner, I want to swipe right when I knew it and left when I didn't, so that grading is instant. _(from chat)_
   - Done when: the card can be dragged before and after revealing it.
 - **MUST**: As a learner, I want to go back to the previous card, so that I can look at it again without changing its grade, or change its grade if I graded it wrong.
@@ -81,7 +83,9 @@ simple and free on every platform. _(from chat)_
   - Done when: every card shows its front and back in full and is edited in place, with no
     pop-up or detail view; drafts are easy to spot; at the bottom I can add empty cards
     (e.g. ten) and fill them as I go.
-- **SHOULD**: As a learner, I want images, formatted text (italic, bold, underline), audio and animated images in my cards, so that a card can show what words can't.
+- **MUST**: As a visual learner, I want images, formatted text (italic, bold, underline), audio and animated images in my cards, so that a card can show what words can't.
+  - Formatting is typed as Markdown, with Ctrl+B / Ctrl+I / Ctrl+U as shortcuts
+    ([ADR 0007](docs/adr/0007-content-model.md)).
 - **COULD**: As a learner, I want to copy a link to a card (Ctrl+C or Cmd+C on a selected card when no text is selected), so that I can send it to a friend or to an AI to review or edit it.
 
 ### 4.3 Organising decks
@@ -166,9 +170,4 @@ simple and free on every platform. _(from chat)_
 
 <!-- Anything undecided. Move the answer into the right section once decided. -->
 
-- **Flip or cover?** Is flipping cards a good idea? Or one big card with the word on top and
-  the meaning below, where the meaning half is covered while studying and a tap removes the
-  cover, like Flashcard Hero?
-- **Formatting:** type Markdown (`*italic*`, `**bold**`), or use a toolbar with buttons?
-- **MCP location:** should the MCP server run on my computer next to the app, on my home
-  server next to the sync server, or both?
+- …
