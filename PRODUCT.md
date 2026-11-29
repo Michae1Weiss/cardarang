@@ -71,6 +71,12 @@ simple and free on every platform. _(from chat)_
 - **MUST**: As a learner on the train, I want to stop a session at any moment, so that a 5-minute ride is enough. _(from chat)_
   - Done when: closing the app mid-session loses no answer, and opening it again continues
     where I stopped.
+- **MUST**: As a learner, I want every session to end, so that forgetting a card never traps me in a loop. _(from chat)_
+  - Done when: a forgotten card comes back once in the session, and after that waits at least
+    ten minutes ([ADR 0011](docs/adr/0011-a-session-ends.md)).
+- **MUST**: As a learner, I want the start screen to offer only what I can study now, so that "Study" never leads to an empty session. _(from chat)_
+  - Done when: it shows how many cards are ready (to review, new); with none ready it says
+    so and when more come back today, and offers no study button.
 
 ### 4.2 Creating and editing cards
 
@@ -87,6 +93,14 @@ simple and free on every platform. _(from chat)_
   - Formatting is typed as Markdown, with Ctrl+B / Ctrl+I / Ctrl+U as shortcuts
     ([ADR 0007](docs/adr/0007-content-model.md)).
 - **COULD**: As a learner, I want to copy a link to a card (Ctrl+C or Cmd+C on a selected card when no text is selected), so that I can send it to a friend or to an AI to review or edit it.
+
+- **MUST**: As a learner, I want to get a deleted card back, so that a slip costs nothing. _(from chat)_
+  - Done when: Undo is offered right after deleting, and Recently Deleted lists deleted cards
+    for 30 days, each restored with a tap.
+- **MUST**: As a learner at my desk, I want to write cards one after another without hunting for buttons. _(from chat)_
+  - Done when: a deck page always ends with one empty card; writing in it makes a card and a
+    new empty one follows; Return goes from the front to the back; Done or a drag down hides
+    the keyboard.
 
 ### 4.3 Organising decks
 
@@ -165,6 +179,12 @@ simple and free on every platform. _(from chat)_
 - Typography: …
 - Motion: minimal animation.
 - Platform: native look on each platform.
+- The covered answer is a yellow sticky note with a strip of tape, peeled off by a tap. _(from chat)_
+- Card text is left-aligned: the front is only as tall as its text, the back reads downward
+  under it, the same in a deck and in a session. _(from chat)_
+- A swipe needs a clear pull (about a third of the width), and both the threshold and the
+  grade are felt as a haptic tap. _(from chat)_
+- Example and sample cards are English and German only. _(from chat)_
 
 ## 9. Open questions
 

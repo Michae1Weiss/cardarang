@@ -51,6 +51,14 @@ xcrun devicectl device install app --device UDID build/Build/Products/Debug-ipho
 
 Or open `Cardarang.xcodeproj` in Xcode and press Run.
 
+## App icon
+
+`tools/draw-icon.swift` draws it; after changing the drawing:
+
+```sh
+swift tools/draw-icon.swift Cardarang/Assets.xcassets/AppIcon.appiconset/icon.png
+```
+
 ## Data
 
 The collection is `Library/Application Support/collection.sqlite` in the App Group container
