@@ -18,6 +18,14 @@ struct DeckPage: View {
     @FocusState private var focus: CardField?
     @Environment(\.dismiss) private var dismiss
 
+    init(library: Library, deckID: String, path: Binding<[Route]>) {
+        self.library = library
+        self.deckID = deckID
+        _path = path
+        // Known before the page appears, so the title slides in with it instead of after.
+        _title = State(initialValue: library.deck(deckID)?.name ?? "")
+    }
+
     var body: some View {
         ScrollViewReader { scroller in
             List {
@@ -126,7 +134,6 @@ struct DeckPage: View {
     }
 
     private func load() async {
-        title = library.deck(deckID)?.name ?? ""
         let id = deckID
         if let cards = await library.run({ try $0.cardsInDeck(deck: id) }) {
             slots = cards.map { CardSlot(card: $0, deck: id, library: library) } + [blank()]
