@@ -3,47 +3,66 @@
 
 import SwiftUI
 
-/// The main action (PRODUCT.md, principle 1): one button centred at the bottom of home and of
-/// every deck page, in reach of the thumb, with today's count in it. It never moves (principle 2).
-struct StudyBar: View {
-    let counts: StudyCounts?
-    let action: () -> Void
+/// The main action (PRODUCT.md, principle 1), first on home and on every deck page: how many
+/// cards a session would show now, with the study button; when there are none, when more come.
+struct TodayCard: View {
+    let outlook: Outlook?
+    let study: () -> Void
 
     var body: some View {
-        let total = counts.map { Int($0.due + $0.new) }
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: "play.fill")
-                    .font(.footnote)
-                Text(total == 0 ? "Nothing to study" : "Study")
-                    .font(.headline)
-                if let total, total > 0 {
-                    Text("\(total)")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 1)
-                        .background(.white.opacity(0.25), in: .capsule)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Today")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if let outlook, outlook.readyCount > 0 {
+                Text(outlook.readyCount == 1 ? "1 card" : "\(outlook.readyCount) cards")
+                    .font(.largeTitle.bold())
+                Text(breakdown(outlook.ready))
+                    .foregroundStyle(.secondary)
+                Button(action: study) {
+                    Label("Study", systemImage: "play.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                 }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .padding(.top, 10)
+            } else {
+                // Nothing to press when there is nothing to study.
+                Text(outlook == nil ? " " : "All done for now")
+                    .font(.largeTitle.bold())
+                Text(later)
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
         }
-        .modifier(ProminentGlass())
-        .controlSize(.large)
-        .disabled((total ?? 0) == 0)
-        .padding(.bottom, 4)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
+    }
+
+    private func breakdown(_ ready: StudyCounts) -> String {
+        [ready.due > 0 ? "\(ready.due) to review" : nil, ready.new > 0 ? "\(ready.new) new" : nil]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    private var later: String {
+        switch outlook?.laterToday ?? 0 {
+        case 0: "Nothing more today"
+        case 1: "1 more later today"
+        case let n: "\(n) more later today"
+        }
     }
 }
 
-/// Liquid Glass from iOS 26, the filled style before it.
-private struct ProminentGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glassProminent)
-        } else {
-            content.buttonStyle(.borderedProminent)
-        }
+extension View {
+    /// A section row that shows only its content, edge to edge within the list's margins.
+    func bareRow() -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 }
 
@@ -102,7 +121,7 @@ private struct DeckRow: View {
                             }
                         }
                         Spacer()
-                        let due = library.deckCounts[deck.id].map { $0.due + $0.new } ?? 0
+                        let due = library.deckOutlooks[deck.id]?.readyCount ?? 0
                         if due > 0 {
                             Text("\(due)").monospacedDigit().foregroundStyle(.secondary)
                         }

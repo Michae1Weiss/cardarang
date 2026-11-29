@@ -7,6 +7,7 @@ enum Route: Hashable {
     case deck(String)
     /// `nil` studies every deck.
     case study(String?)
+    case trash
 }
 
 @main
@@ -25,6 +26,8 @@ struct CardarangApp: App {
                             DeckPage(library: library, deckID: id, path: $path)
                         case let .study(scope):
                             StudyView(library: library, scope: scope)
+                        case .trash:
+                            TrashPage(library: library)
                         }
                     }
             }

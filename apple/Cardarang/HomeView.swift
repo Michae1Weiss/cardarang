@@ -1,5 +1,5 @@
-// The first screen: the top-level decks, with the study bar for all of them at the bottom
-// (PRODUCT.md, principle 1) and + to create a deck.
+// The first screen: today's cards across all decks with the study button (PRODUCT.md,
+// principle 1), then the top-level decks, and + to create one.
 
 import SwiftUI
 
@@ -10,13 +10,27 @@ struct HomeView: View {
 
     var body: some View {
         List {
-            if let failure = library.failure {
-                Text(failure).foregroundStyle(.red)
+            Section {
+                TodayCard(outlook: library.outlook) { path.append(.study(nil)) }
+                    .bareRow()
+            } footer: {
+                if let failure = library.failure {
+                    Text(failure).foregroundStyle(.red)
+                }
             }
-            DeckRows(library: library, parent: nil, creating: $creating)
+            if creating || !library.decks.isEmpty {
+                Section("Decks") {
+                    DeckRows(library: library, parent: nil, creating: $creating)
+                }
+            }
+            Section {
+                NavigationLink(value: Route.trash) {
+                    Label("Recently Deleted", systemImage: "trash")
+                }
+            }
         }
         .overlay {
-            if library.decks.isEmpty && !creating && library.counts != nil {
+            if library.decks.isEmpty && !creating && library.outlook != nil {
                 ContentUnavailableView("No decks", systemImage: "rectangle.stack",
                                        description: Text("Create a deck with +."))
             }
@@ -26,12 +40,6 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("New deck", systemImage: "plus") { creating = true }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            // Out of the way while a deck is named: above the keyboard it would cover the list.
-            if !creating {
-                StudyBar(counts: library.counts) { path.append(.study(nil)) }
             }
         }
         .onAppear { Task { await library.refresh() } }

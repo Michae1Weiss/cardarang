@@ -1,6 +1,6 @@
-// A deck: its sub-decks, then all of its cards as one long page, each edited in place
-// (PRODUCT.md 4.2), and always one empty card at the end for the next. The study bar studies
-// the deck with its sub-decks.
+// A deck: today's cards in it and its sub-decks with the study button, its sub-decks, then all
+// of its cards as one long page, each edited in place (PRODUCT.md 4.2), and always one empty
+// card at the end for the next.
 
 import SwiftUI
 
@@ -13,12 +13,19 @@ struct DeckPage: View {
     @State private var title = ""
     @State private var creatingDeck = false
     @State private var confirmingDelete = false
+    /// The card deleted last, while Undo is offered for it.
+    @State private var deleted: Deleted?
     @FocusState private var focus: CardField?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollViewReader { scroller in
             List {
+                Section {
+                    TodayCard(outlook: library.deckOutlooks[deckID]) { path.append(.study(deckID)) }
+                        .bareRow()
+                }
+
                 if creatingDeck || !library.children(of: deckID).isEmpty {
                     Section("Decks") {
                         DeckRows(library: library, parent: deckID, creating: $creatingDeck)
@@ -32,11 +39,8 @@ struct DeckPage: View {
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
-                            .swipeActions {
-                                if slot.card != nil {
-                                    Button("Delete", systemImage: "trash", role: .destructive) { delete(slot) }
-                                }
-                            }
+                            // No swipe to delete: in a session a swipe grades a card, so here the
+                            // same gesture would mean something else; deleting is in the menu.
                             .contextMenu {
                                 if slot.card != nil {
                                     Menu("Move to", systemImage: "folder") {
@@ -68,6 +72,14 @@ struct DeckPage: View {
                 }
             }
         }
+        // Below the list, not over it: over it, taps went to the card underneath.
+        .safeAreaInset(edge: .bottom) {
+            if let deleted {
+                UndoBanner(text: "Card deleted") { restore(deleted) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: deleted?.id)
         .navigationTitle($title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
@@ -75,12 +87,6 @@ struct DeckPage: View {
             if let deck = library.deck(deckID) {
                 Button("New sub-deck", systemImage: "plus.rectangle.on.rectangle") { creatingDeck = true }
                 DeckActions(library: library, deck: deck, rename: nil, delete: { confirmingDelete = true })
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            // Out of the way while a card is written: above the keyboard it would cover it.
-            if focus == nil && !creatingDeck {
-                StudyBar(counts: library.deckCounts[deckID]) { path.append(.study(deckID)) }
             }
         }
         .onChange(of: title) { _, name in
@@ -127,11 +133,26 @@ struct DeckPage: View {
         }
     }
 
+    /// Deleted in the core at once; Undo, offered for a few seconds, restores it, and so does
+    /// Recently Deleted for 30 days.
     private func delete(_ slot: CardSlot) {
-        guard let card = slot.card else { return }
-        slots.removeAll { $0.id == slot.id }
+        guard let card = slot.card, let index = slots.firstIndex(where: { $0.id == slot.id }) else { return }
+        slots.remove(at: index)
+        let offer = Deleted(slot: slot, index: index, card: card.id)
+        deleted = offer
         Task {
             _ = await library.run { try $0.deleteCard(id: card.id, now: .current) }
+            await library.refresh()
+            try? await Task.sleep(for: .seconds(6))
+            if deleted?.id == offer.id { deleted = nil }
+        }
+    }
+
+    private func restore(_ offer: Deleted) {
+        deleted = nil
+        slots.insert(offer.slot, at: min(offer.index, slots.count - 1))
+        Task {
+            _ = await library.run { try $0.restoreCard(id: offer.card, now: .current) }
             await library.refresh()
         }
     }
@@ -143,5 +164,31 @@ struct DeckPage: View {
             _ = await library.run { try $0.moveCard(id: card.id, deck: deck, now: .current) }
             await library.refresh()
         }
+    }
+}
+
+private struct Deleted {
+    let id = UUID()
+    let slot: CardSlot
+    let index: Int
+    let card: String
+}
+
+/// What was just done, with Undo, at the bottom edge.
+struct UndoBanner: View {
+    let text: String
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(text)
+            Button("Undo", action: undo)
+                .fontWeight(.semibold)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: .capsule)
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .padding(.bottom, 12)
     }
 }

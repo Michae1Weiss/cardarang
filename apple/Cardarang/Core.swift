@@ -51,6 +51,16 @@ actor Core {
     }
 }
 
+/// A scope's cards for a study button: what a session would show now, and the rest of today.
+struct Outlook: Sendable {
+    let ready: StudyCounts
+    let today: StudyCounts
+
+    var readyCount: Int { Int(ready.due + ready.new) }
+    /// Cards due later today that a session cannot show yet.
+    var laterToday: Int { max(0, Int(today.due + today.new) - readyCount) }
+}
+
 extension Now {
     static var current: Now {
         let date = Date()
@@ -65,12 +75,12 @@ extension Now {
 final class Library {
     /// `nil` when there is no place for the collection; `failure` says why.
     let core: Core?
-    /// Today's cards across all decks; `nil` until first loaded.
-    private(set) var counts: StudyCounts?
+    /// Every deck's cards together; `nil` until first loaded.
+    private(set) var outlook: Outlook?
     /// Every deck, sorted by name; the tree is in each deck's `parent`.
     private(set) var decks: [Deck] = []
-    /// Today's cards per deck id, sub-decks included.
-    private(set) var deckCounts: [String: StudyCounts] = [:]
+    /// Per deck id, sub-decks included.
+    private(set) var deckOutlooks: [String: Outlook] = [:]
     /// A message for the screen, set by the last call that failed.
     private(set) var failure: String?
 
@@ -114,23 +124,27 @@ final class Library {
 
     func refresh() async {
         struct Overview: Sendable {
-            var total: StudyCounts
+            var total: Outlook
             var decks: [Deck]
-            var counts: [String: StudyCounts]
+            var outlooks: [String: Outlook]
         }
         let overview = await run { collection in
             let now = Now.current
-            let decks = try collection.decks()
-            var counts: [String: StudyCounts] = [:]
-            for deck in decks {
-                counts[deck.id] = try collection.studyCounts(scope: deck.id, now: now)
+            func outlook(_ scope: String?) throws -> Outlook {
+                Outlook(ready: try collection.readyCounts(scope: scope, now: now),
+                        today: try collection.studyCounts(scope: scope, now: now))
             }
-            return Overview(total: try collection.studyCounts(scope: nil, now: now), decks: decks, counts: counts)
+            let decks = try collection.decks()
+            var outlooks: [String: Outlook] = [:]
+            for deck in decks {
+                outlooks[deck.id] = try outlook(deck.id)
+            }
+            return Overview(total: try outlook(nil), decks: decks, outlooks: outlooks)
         }
         if let overview {
-            counts = overview.total
+            outlook = overview.total
             decks = overview.decks
-            deckCounts = overview.counts
+            deckOutlooks = overview.outlooks
         }
     }
 

@@ -121,8 +121,7 @@ struct StudyView: View {
     }
 
     private var laterToday: Text? {
-        guard let counts = library.counts, counts.due + counts.new > 0 else { return nil }
-        let n = counts.due + counts.new
+        guard let n = library.outlook?.laterToday, n > 0 else { return nil }
         return Text(n == 1 ? "1 more later today" : "\(n) more later today")
     }
 
