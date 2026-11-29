@@ -18,7 +18,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::app::App;
 
-const APP_ID: &str = "app.cardarang.Cardarang";
+const APP_ID: &str = "my.w84.Cardarang";
 
 fn main() -> glib::ExitCode {
     let gapp = adw::Application::builder().application_id(APP_ID).build();
