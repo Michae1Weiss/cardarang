@@ -1,10 +1,10 @@
 // A card on a deck page, edited in place (PRODUCT.md, principle 6). Shaped like the card in a
-// session: at least square, the front at the top, the back filling the rest, uncovered. A side
-// shows its Markdown until tapped, then its text.
+// session: at least square, the front at the top, the back below it, uncovered. A side shows its
+// Markdown until tapped, then its text.
 
 import SwiftUI
 
-/// Which side of which slot has the keyboard; the deck page moves it with Next and +.
+/// Which side of which slot has the keyboard; the deck page moves it with + and ends it with Done.
 enum CardField: Hashable {
     case front(UUID)
     case back(UUID)
@@ -23,6 +23,13 @@ struct CardEditor: View {
             Divider().padding(.horizontal, 24)
             SideEditor(text: $slot.back, placeholder: "Back", font: .title3,
                        field: .back(slot.id), focus: focus, fills: true)
+        }
+        // A front is one line: Return goes on to the back, as in a form.
+        .onChange(of: slot.front) { _, front in
+            if front.contains("\n") {
+                slot.front = front.replacingOccurrences(of: "\n", with: "")
+                focus.wrappedValue = .back(slot.id)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: width)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -61,7 +68,8 @@ private struct SideEditor: View {
     let font: Font
     let field: CardField
     let focus: FocusState<CardField?>.Binding
-    /// The back takes the card's remaining height; the front only its text's.
+    /// The back takes the card's remaining height, its text at the top, growing down; the front
+    /// only its text's height.
     let fills: Bool
 
     var body: some View {
@@ -70,7 +78,7 @@ private struct SideEditor: View {
             // Always laid out, so focusing it from the rendered text keeps the card's height.
             TextField(placeholder, text: $text, axis: .vertical)
                 .font(font)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
                 // Cards mix German and English; corrections in either language spoil the other.
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -79,12 +87,12 @@ private struct SideEditor: View {
             if !editing {
                 MarkdownText(text)
                     .font(font)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
-        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil)
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         // The whole side, not only its text, takes the tap: the back is mostly empty space.
         .contentShape(.rect)
         .onTapGesture { focus.wrappedValue = field }

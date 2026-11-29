@@ -19,7 +19,7 @@ struct MarkdownText: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(run.enumerated()), id: \.offset) { _, block in
@@ -28,7 +28,7 @@ struct MarkdownText: View {
                 }
             }
         }
-        .multilineTextAlignment(.center)
+        .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder

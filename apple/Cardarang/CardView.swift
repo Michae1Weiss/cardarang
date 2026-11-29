@@ -20,12 +20,13 @@ struct CardView: View {
                 // Room above the front for the grade badge and the drag labels.
                 .padding(.top, 52)
                 .padding(.bottom, 20)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Divider().padding(.horizontal, 24)
             MarkdownText(card.back.text)
                 .font(.title3)
                 .padding(24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // As on the deck page: the answer starts under the line and reads downward.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // Over the whole back, so no answer shows around it whatever its length.
                 .overlay {
                     StickyNote(peeled: revealed)

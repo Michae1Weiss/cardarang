@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-/// The main action (PRODUCT.md, principle 1): one full-width button at the bottom of home and of
+/// The main action (PRODUCT.md, principle 1): one button centred at the bottom of home and of
 /// every deck page, in reach of the thumb, with today's count in it. It never moves (principle 2).
 struct StudyBar: View {
     let counts: StudyCounts?
@@ -12,25 +12,26 @@ struct StudyBar: View {
     var body: some View {
         let total = counts.map { Int($0.due + $0.new) }
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "play.fill")
+                    .font(.footnote)
                 Text(total == 0 ? "Nothing to study" : "Study")
                     .font(.headline)
                 if let total, total > 0 {
                     Text("\(total)")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 1)
                         .background(.white.opacity(0.25), in: .capsule)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
         }
         .modifier(ProminentGlass())
         .controlSize(.large)
         .disabled((total ?? 0) == 0)
-        .padding(.horizontal, 20)
         .padding(.bottom, 4)
     }
 }
@@ -49,6 +50,9 @@ private struct ProminentGlass: ViewModifier {
 /// The decks under `parent` (`nil` for the top level); while `creating`, first a row to name a
 /// new one there.
 struct DeckRows: View {
+    /// One height for every row, so a row being named is as tall as one with a sub-deck count.
+    static let rowHeight: CGFloat = 40
+
     let library: Library
     let parent: String?
     @Binding var creating: Bool
@@ -56,9 +60,11 @@ struct DeckRows: View {
     var body: some View {
         if creating {
             NewDeckRow(library: library, parent: parent, creating: $creating)
+                .frame(minHeight: DeckRows.rowHeight)
         }
         ForEach(library.children(of: parent), id: \.id) { deck in
             DeckRow(library: library, deck: deck)
+                .frame(minHeight: DeckRows.rowHeight)
         }
     }
 }

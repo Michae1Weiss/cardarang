@@ -52,17 +52,19 @@ struct DeckPage: View {
                     Text(cardsHeader)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New card", systemImage: "plus") {
-                        guard let blank = slots.last else { return }
-                        withAnimation { scroller.scrollTo(blank.id, anchor: .center) }
-                        focus = .front(blank.id)
+                    // While writing, the same place ends it, as in Notes.
+                    if focus != nil {
+                        Button("Done", systemImage: "checkmark") { focus = nil }
+                    } else {
+                        Button("New card", systemImage: "plus") {
+                            guard let blank = slots.last else { return }
+                            withAnimation { scroller.scrollTo(blank.id, anchor: .center) }
+                            focus = .front(blank.id)
+                        }
                     }
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Next") { focus = next(after: focus) }
                 }
             }
         }
@@ -122,19 +124,6 @@ struct DeckPage: View {
         let id = deckID
         if let cards = await library.run({ try $0.cardsInDeck(deck: id) }) {
             slots = cards.map { CardSlot(card: $0, deck: id, library: library) } + [blank()]
-        }
-    }
-
-    /// Front to back of the same card, back to the next card's front.
-    private func next(after field: CardField?) -> CardField? {
-        switch field {
-        case let .front(id):
-            return .back(id)
-        case let .back(id):
-            guard let index = slots.firstIndex(where: { $0.id == id }), index + 1 < slots.count else { return nil }
-            return .front(slots[index + 1].id)
-        case nil:
-            return nil
         }
     }
 

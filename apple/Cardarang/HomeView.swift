@@ -21,6 +21,7 @@ struct HomeView: View {
                                        description: Text("Create a deck with +."))
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Cardarang")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
