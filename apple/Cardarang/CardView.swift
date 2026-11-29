@@ -6,6 +6,8 @@ import SwiftUI
 struct CardView: View {
     let card: Card
     let revealed: Bool
+    /// The grade given before, shown on a card seen again after going back.
+    var answer: Answer? = nil
     /// How far the card is dragged toward a grade: -1 is the Forgot threshold, 1 the Knew one.
     let pull: Double
 
@@ -24,10 +26,14 @@ struct CardView: View {
                 .fill(Color(.secondarySystemGroupedBackground))
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         )
+        .overlay(alignment: .top) {
+            if let answer { badge(answer) }
+        }
         .overlay { gradeTint }
         .animation(.easeOut(duration: 0.15), value: revealed)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(revealed ? "\(front), \(back)" : front)
+        .accessibilityValue(answer.map { $0 == .knew ? "Graded: knew it" : "Graded: forgot it" } ?? "")
         .accessibilityHint(revealed ? "Swipe right if you knew it, left if not" : "Tap to uncover the answer")
     }
 
@@ -51,6 +57,17 @@ struct CardView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(16)
+    }
+
+    private func badge(_ answer: Answer) -> some View {
+        let knew = answer == .knew
+        return Text(knew ? "Knew" : "Forgot")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(knew ? Color.green : Color.red)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background((knew ? Color.green : Color.red).opacity(0.14), in: .capsule)
+            .padding(.top, 16)
     }
 
     private var gradeTint: some View {

@@ -1,46 +1,48 @@
-// A study session over all decks: tap or Space uncovers, a swipe grades the card, stores the
-// answer in the core and throws the card; the core picks the next one.
+// The study screen: the shown card over a blank one that grows into place as the card is
+// dragged away. Tap or Space uncovers; a swipe or an arrow key grades and throws the card; the
+// back button or Delete shows the cards answered before. StudySession holds the state.
 
 import SwiftUI
 
 struct StudyView: View {
     let library: Library
-    /// `nil` while the first card loads; `.some(nil)` when nothing is left for now.
-    @State private var card: Card??
+    @State private var session: StudySession
+    /// The card on screen; it stays while thrown, until the session's next face replaces it.
+    @State private var face: StudySession.Face?
+    @State private var started = false
     @State private var revealed = Debug.reveal
     @State private var offset = CGSize(width: Debug.drag, height: 0)
+    @State private var width: CGFloat = 1
+    @State private var throwing = false
+    /// A tap during a throw is meant for the next card, which takes this as its `revealed`.
+    @State private var revealNext = false
     @State private var gradedCount = 0
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
 
     /// A drag past this fraction of the width grades the card when released.
     private let throwFraction: CGFloat = 0.18
+    private let cardWidth: CGFloat = 620
+
+    init(library: Library) {
+        self.library = library
+        _session = State(initialValue: StudySession(library: library))
+    }
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            Group {
-                if let failure = library.failure {
-                    ContentUnavailableView(
-                        "Cannot study", systemImage: "exclamationmark.triangle", description: Text(failure))
-                } else if case let .some(.some(card)) = card {
-                    CardView(card: card, revealed: revealed, pull: offset.width / (width * throwFraction))
-                        // A new identity per card, so the next one appears in place
-                        // instead of animating back from where the last was thrown.
-                        .id(card.id)
-                        .frame(maxWidth: 620)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .offset(offset)
-                        .rotationEffect(.degrees(Double(offset.width / width) * 16))
-                        .onTapGesture { revealed.toggle() }
-                        .gesture(drag(card, width: width))
-                } else if card != nil {
-                    ContentUnavailableView("Nothing left for now", systemImage: "checkmark.circle")
-                }
+        ZStack {
+            if let failure = library.failure {
+                ContentUnavailableView(
+                    "Cannot study", systemImage: "exclamationmark.triangle", description: Text(failure))
+            } else if let face {
+                stack(face)
+            } else if started {
+                ContentUnavailableView(
+                    "Nothing left for now", systemImage: "checkmark.circle", description: laterToday)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
         // Without the system back button there is no back swipe either, which from iOS 26 starts
@@ -50,6 +52,10 @@ struct StudyView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Close", systemImage: "xmark") { dismiss() }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Previous card", systemImage: "arrow.uturn.backward", action: back)
+                    .disabled(!session.canGoBack || throwing)
+            }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: gradedCount)
         .focusable()
@@ -57,53 +63,118 @@ struct StudyView: View {
         .focused($focused)
         .onAppear { focused = true }
         .onKeyPress(.space) {
-            revealed.toggle()
+            toggleReveal()
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            grade(.knew)
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            grade(.forgot)
+            return .handled
+        }
+        .onKeyPress(.delete) {
+            back()
             return .handled
         }
         .task {
-            if let next = await library.run({ try $0.nextCard(scope: nil, now: .current) }) {
-                card = .some(next)
-            }
+            await session.start()
+            face = session.face
+            started = true
         }
     }
 
-    private func drag(_ card: Card, width: CGFloat) -> some Gesture {
+    private func stack(_ face: StudySession.Face) -> some View {
+        // Grows from 94 % to full size as the card on top moves half the width away.
+        let grow = min(abs(offset.width) / (width * 0.5), 1)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                .frame(maxWidth: cardWidth)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .scaleEffect(0.94 + 0.06 * grow)
+
+            CardView(card: face.card, revealed: revealed, answer: face.answer, pull: offset.width / (width * throwFraction))
+                .frame(maxWidth: cardWidth)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .offset(offset)
+                .rotationEffect(.degrees(Double(offset.width / width) * 16))
+                .onTapGesture(perform: toggleReveal)
+                .gesture(drag)
+                // A new identity per showing: the next card is inserted in place, fading in,
+                // instead of animating back from where the last one was thrown.
+                .id(face.token)
+                .transition(.opacity)
+        }
+    }
+
+    private var laterToday: Text? {
+        guard let counts = library.counts, counts.due + counts.new > 0 else { return nil }
+        let n = counts.due + counts.new
+        return Text(n == 1 ? "1 more later today" : "\(n) more later today")
+    }
+
+    private var drag: some Gesture {
         DragGesture(minimumDistance: 6)
-            .onChanged { offset = $0.translation }
+            .onChanged { value in
+                if !throwing { offset = value.translation }
+            }
             .onEnded { value in
+                guard !throwing else { return }
                 let dx = value.translation.width
                 let flick = value.predictedEndTranslation.width
                 if abs(dx) > width * throwFraction || abs(flick) > width * 0.6 {
-                    grade(card, (dx + flick) > 0 ? .knew : .forgot, width: width)
+                    grade((dx + flick) > 0 ? .knew : .forgot)
                 } else {
                     withAnimation(.spring(duration: 0.25)) { offset = .zero }
                 }
             }
     }
 
-    private func grade(_ card: Card, _ answer: Answer, width: CGFloat) {
+    private func toggleReveal() {
+        if throwing {
+            revealNext.toggle()
+        } else {
+            revealed.toggle()
+        }
+    }
+
+    private func grade(_ answer: Answer) {
+        guard face != nil, !throwing else { return }
+        throwing = true
+        revealNext = false
         gradedCount += 1
         // Stored while the card flies out; the next card is shown once both are done.
-        let next = Task {
-            await library.run { collection in
-                _ = try collection.answer(card: card.id, answer: answer, now: .current)
-                return try collection.nextCard(scope: nil, now: .current)
-            }
-        }
+        let stored = Task { await session.grade(answer) }
         let direction: CGFloat = answer == .knew ? 1 : -1
         withAnimation(.easeIn(duration: 0.18)) {
             offset = CGSize(width: direction * width * 1.5, height: offset.height)
         } completion: {
             Task {
-                let loaded = await next.value
-                var instant = Transaction()
-                instant.disablesAnimations = true
-                withTransaction(instant) {
-                    if let loaded { self.card = .some(loaded) }
-                    offset = .zero
-                    revealed = false
-                }
+                await stored.value
+                show(session.face, revealed: revealNext)
+                throwing = false
+                if session.face == nil { await library.refresh() }
             }
+        }
+    }
+
+    private func back() {
+        guard !throwing, session.canGoBack else { return }
+        session.back()
+        // A card answered before is shown uncovered, with its grade.
+        show(session.face, revealed: true)
+    }
+
+    private func show(_ next: StudySession.Face?, revealed: Bool) {
+        withAnimation(.easeOut(duration: 0.15)) {
+            face = next
+            offset = .zero
+            self.revealed = revealed
         }
     }
 }
