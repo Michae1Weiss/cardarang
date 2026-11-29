@@ -54,6 +54,24 @@ fn a_card_known_after_a_lapse_waits_for_its_due_time() {
 }
 
 #[test]
+fn a_session_ends_however_often_a_card_is_forgotten() {
+    let mut col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("German", None, at(MORNING)).unwrap();
+    let card = col.add_card(&deck, &Side::text("die Ausrede"), &Side::text("the excuse"), at(MORNING)).unwrap();
+
+    col.answer(&card, Answer::Forgot, at(MORNING)).unwrap();
+    // Back once, early, for a second try.
+    assert_eq!(col.next_card(None, at(MORNING + 5_000)).unwrap().unwrap().id, card);
+    col.answer(&card, Answer::Forgot, at(MORNING + 5_000)).unwrap();
+    // Then it waits for its due time, and the session is over.
+    assert_eq!(col.next_card(None, at(MORNING + 10_000)).unwrap(), None);
+    assert_eq!(col.study_counts(None, at(MORNING + 10_000)).unwrap().due, 1);
+
+    let due = (1..=20).map(|m| MORNING + m * MINUTE).find(|&t| col.next_card(None, at(t)).unwrap().is_some());
+    assert!(due.is_some(), "the card comes back once it is due");
+}
+
+#[test]
 fn known_card_is_due_again_on_a_later_day() {
     let mut col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("Facts", None, at(MORNING)).unwrap();

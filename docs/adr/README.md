@@ -19,3 +19,4 @@ New record: copy [template.md](template.md), take the next number, add a row bel
 | [0008](0008-mcp-server.md) | MCP: one tool layer over the core, local over stdio first, remote with OAuth later | accepted |
 | [0009](0009-apple-apps.md) | Apple apps: SwiftUI over the core through UniFFI, iPhone first | accepted; "Data" superseded by 0010 |
 | [0010](0010-apple-collection-in-app-group.md) | On Apple devices the collection lives in an App Group container | accepted |
+| [0011](0011-a-session-ends.md) | A session ends: a forgotten card returns once, then waits at least ten minutes | accepted |

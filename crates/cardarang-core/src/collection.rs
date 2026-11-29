@@ -15,8 +15,9 @@ use crate::schedule::{Answer, Review, Schedule, Scheduler};
 use crate::time::Now;
 use crate::{Error, Result, schema};
 
-/// Cards forgotten moments ago may be shown slightly early rather than ending
-/// the session while one or two cards wait out their last few minutes.
+/// A card forgotten moments ago may be shown slightly early rather than ending the session
+/// while it waits out its last few minutes; once a day, so a session always ends.
+/// Rules: docs/adr/0011-a-session-ends.md
 const LEARN_AHEAD_MS: i64 = 20 * 60_000;
 
 const DEFAULT_NEW_PER_DAY: i64 = 20;
@@ -373,7 +374,7 @@ impl Collection {
     fn pick(&self, scope: Option<&DeckId>, skip: Option<&CardId>, now: Now) -> Result<Option<Card>> {
         let scope = scope.map(|d| &d.0);
         let skip = skip.map(|c| &c.0);
-        if let Some(card) = self.next_due_before(scope, skip, now.ms, false)? {
+        if let Some(card) = self.next_due_before(scope, skip, now.ms, None)? {
             return Ok(Some(card));
         }
         let skipped_new: i64 = match skip {
@@ -403,7 +404,7 @@ impl Collection {
                 return Ok(new);
             }
         }
-        self.next_due_before(scope, skip, now.ms + LEARN_AHEAD_MS, true)
+        self.next_due_before(scope, skip, now.ms + LEARN_AHEAD_MS, Some(now.day_start()))
     }
 
     /// Records an answer and returns its slot, through which it can later be changed or
@@ -580,14 +581,14 @@ impl Collection {
         Ok(count as u32)
     }
 
-    /// `forgotten_only` keeps to cards whose latest answer is Forgot: a card known a moment ago
-    /// waits for its due time even when that is within the learn-ahead window.
+    /// `early_since` (a study day's start) keeps to cards shown early by the learn-ahead rule:
+    /// the latest answer is Forgot and it is the card's only Forgot since then.
     fn next_due_before(
         &self,
         scope: Option<&String>,
         skip: Option<&String>,
         before_ms: i64,
-        forgotten_only: bool,
+        early_since: Option<i64>,
     ) -> Result<Option<Card>> {
         Ok(self
             .db
@@ -598,11 +599,14 @@ impl Collection {
                      FROM cards c JOIN schedules s ON s.card_id = c.id
                      WHERE {STUDYABLE} AND c.deck_id IN scope AND s.due_ms <= ?2
                        AND (?3 IS NULL OR c.id <> ?3)
-                       AND (NOT ?4 OR (SELECT g.answer FROM graded_reviews g WHERE g.card_id = c.id
-                                       ORDER BY g.reviewed_ms DESC, g.created_ms DESC LIMIT 1) = 1)
+                       AND (?4 IS NULL OR (
+                           (SELECT g.answer FROM graded_reviews g WHERE g.card_id = c.id
+                            ORDER BY g.reviewed_ms DESC, g.created_ms DESC LIMIT 1) = 1
+                           AND (SELECT COUNT(*) FROM graded_reviews g WHERE g.card_id = c.id
+                                AND g.answer = 1 AND g.reviewed_ms >= ?4) = 1))
                      ORDER BY s.due_ms, c.id LIMIT 1"
                 ),
-                params![scope, before_ms, skip, forgotten_only],
+                params![scope, before_ms, skip, early_since],
                 card_from_row,
             )
             .optional()?)

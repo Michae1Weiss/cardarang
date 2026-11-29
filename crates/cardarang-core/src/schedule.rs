@@ -76,12 +76,17 @@ impl Scheduler {
     }
 }
 
-/// Sub-day intervals are exact so a forgotten card returns within the session;
-/// longer ones snap to a day boundary so a card due "tomorrow" is available
-/// all of tomorrow, not only from the hour it was last reviewed.
+/// No answer schedules a card sooner than this: answers given seconds apart get intervals of
+/// seconds from FSRS, which would show the card again at once, again and again.
+/// Rules: docs/adr/0011-a-session-ends.md
+const MIN_INTERVAL_MS: i64 = 10 * 60_000;
+
+/// Sub-day intervals are exact (but at least [`MIN_INTERVAL_MS`]) so a forgotten card returns
+/// within the session; longer ones snap to a day boundary so a card due "tomorrow" is
+/// available all of tomorrow, not only from the hour it was last reviewed.
 fn due_after(interval_days: f32, at: Now) -> i64 {
     if interval_days < 1.0 {
-        at.ms + (interval_days * DAY_MS as f32) as i64
+        at.ms + ((interval_days * DAY_MS as f32) as i64).max(MIN_INTERVAL_MS)
     } else {
         at.day_start() + interval_days.round() as i64 * DAY_MS
     }
