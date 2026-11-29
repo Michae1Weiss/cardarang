@@ -1,0 +1,3 @@
+// Settings shared by every configuration. The signing team is per machine: it lives in
+// Local.xcconfig next to this file, which git ignores (see README.md).
+#include? "Local.xcconfig"
