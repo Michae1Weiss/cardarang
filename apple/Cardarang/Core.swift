@@ -43,6 +43,12 @@ actor Core {
     }
 }
 
+/// A medium and the file that holds it.
+struct MediaFile: Sendable {
+    let media: Media
+    let url: URL
+}
+
 /// A scope's cards for a study button: what a session would show now, and the rest of today.
 struct Outlook: Sendable {
     let ready: StudyCounts
@@ -68,6 +74,8 @@ final class Library {
     private(set) var deletedCount = 0
     /// A message for the screen, set by the last call that failed.
     private(set) var failure: String?
+    /// Media never change, so each is looked up once.
+    @ObservationIgnored private var mediaFiles: [String: MediaFile] = [:]
 
     init() {
         if let path = Core.defaultPath() {
@@ -188,6 +196,25 @@ final class Library {
         await refresh()
     }
 
+    func mediaFile(_ id: String) async -> MediaFile? {
+        if let file = mediaFiles[id] { return file }
+        let file = await run { collection -> MediaFile? in
+            guard let path = try collection.mediaPath(id: id) else { return nil }
+            return MediaFile(media: try collection.media(id: id), url: URL(fileURLWithPath: path))
+        } ?? nil
+        mediaFiles[id] = file
+        return file
+    }
+
+    /// Stores picked bytes as a medium; `nil` when they are no format a card can hold.
+    func addMedia(_ data: Data) async -> String? {
+        guard let prepared = MediaImport.prepared(data) else {
+            failure = "Cards hold pictures (PNG, JPEG, GIF, WebP), sound (MP3, M4A) and video (MP4)."
+            return nil
+        }
+        return await run { try $0.addMedia(bytes: prepared, now: .current) }
+    }
+
     /// Saves a captured front as a draft in `deck`, which becomes the last deck used.
     func addDraft(_ front: String, in deck: String?) async -> Bool {
         guard let deck = deck ?? DeckChoice.preferred(in: DeckChoice.all(decks)) else { return false }
@@ -228,6 +255,10 @@ final class Library {
         switch error {
         case CardarangError.DeckIntoItself:
             "A deck can't move into itself or one of its sub-decks."
+        case CardarangError.MediaTooLarge:
+            "A card's picture, sound or video can be at most 25 MB."
+        case CardarangError.UnsupportedMedia:
+            "Cards hold pictures (PNG, JPEG, GIF, WebP), sound (MP3, M4A) and video (MP4)."
         case CardarangError.NewerCollection:
             "This collection was written by a newer version of Cardarang. Update the app."
         case let CardarangError.Internal(message):

@@ -66,18 +66,18 @@ struct MarkdownText: View {
         .joined(separator: "\n")
     }
 
-    /// Code wraps only after punctuation, never with a hyphen inside a name (`Hash-Map`): a
-    /// zero-width space after punctuation allows a break there, a word joiner between other
-    /// characters forbids one.
+    /// Code wraps only where punctuation meets a name, never with a hyphen inside a name
+    /// (`Hash-Map`) or between brackets (`>>`): a zero-width space allows a break there, a word
+    /// joiner between other characters forbids one.
     private static func unhyphenated(_ code: String) -> String {
         var result = ""
         var previous: Character?
         for character in code {
             if let previous {
-                let breakable = previous.isPunctuation || previous.isSymbol || previous.isWhitespace
-                if breakable {
-                    if !previous.isWhitespace { result.append("\u{200B}") }
-                } else if !character.isWhitespace {
+                let mark = { (c: Character) in c.isPunctuation || c.isSymbol }
+                if mark(previous) && !mark(character) && !character.isWhitespace {
+                    result.append("\u{200B}")
+                } else if !previous.isWhitespace && !character.isWhitespace {
                     result.append("\u{2060}")
                 }
             }

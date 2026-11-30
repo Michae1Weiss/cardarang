@@ -1,5 +1,5 @@
 // One card: the front at the top, as tall as its text, and the back below it, covered by a
-// sticky note until uncovered (PRODUCT.md, principle 7). Draws text only, media follow;
+// sticky note until uncovered (PRODUCT.md, principle 7). Each side's media follow its text;
 // StudyView owns the gestures.
 
 import SwiftUI
@@ -14,26 +14,32 @@ struct CardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MarkdownText(card.front.text)
-                .font(.title2.weight(.semibold))
-                .padding(.horizontal, 24)
-                // Room above the front for the grade badge and the drag labels.
-                .padding(.top, 52)
-                .padding(.bottom, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) {
+                MarkdownText(card.front.text)
+                    .font(.title2.weight(.semibold))
+                MediaList(ids: card.front.media)
+            }
+            .padding(.horizontal, 24)
+            // Room above the front for the grade badge and the drag labels.
+            .padding(.top, 52)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Divider().padding(.horizontal, 24)
-            MarkdownText(card.back.text)
-                .font(.title3)
-                .padding(24)
-                // As on the deck page: the answer starts under the line and reads downward.
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                // Over the whole back, so no answer shows around it whatever its length.
-                .overlay {
-                    StickyNote(peeled: revealed)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 26)
-                        .padding(.bottom, 22)
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                MarkdownText(card.back.text)
+                    .font(.title3)
+                MediaList(ids: card.back.media)
+            }
+            .padding(24)
+            // As on the deck page: the answer starts under the line and reads downward.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Over the whole back, so no answer shows around it whatever its length.
+            .overlay {
+                StickyNote(peeled: revealed)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 26)
+                    .padding(.bottom, 22)
+            }
         }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)

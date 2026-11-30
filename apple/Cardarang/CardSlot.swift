@@ -1,7 +1,7 @@
-// One card on a deck page while it is edited: its text as typed, saved to the core shortly
-// after typing stops. A blank slot becomes a card once its front has text.
+// One card on a deck page while it is edited: its text as typed and its media, saved to the core
+// shortly after typing stops. A blank slot becomes a card once its front has text or a medium.
 
-import Foundation
+import SwiftUI
 
 @MainActor
 @Observable
@@ -11,6 +11,11 @@ final class CardSlot: Identifiable {
     private(set) var card: Card?
     var front: String { didSet { scheduleSave() } }
     var back: String { didSet { scheduleSave() } }
+    var frontMedia: [String] { didSet { scheduleSave() } }
+    var backMedia: [String] { didSet { scheduleSave() } }
+    /// Where the cursor is in each side, for formatting from the keyboard bar.
+    var frontSelection: TextSelection?
+    var backSelection: TextSelection?
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let deck: String
@@ -24,12 +29,14 @@ final class CardSlot: Identifiable {
         self.library = library
         front = card?.front.text ?? ""
         back = card?.back.text ?? ""
+        frontMedia = card?.front.media ?? []
+        backMedia = card?.back.media ?? []
     }
 
     /// A front without a back: kept, never studied (glossary: draft).
     var isDraft: Bool {
-        guard let card else { return false }
-        return back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && card.back.media.isEmpty
+        guard card != nil else { return false }
+        return back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && backMedia.isEmpty
     }
 
     private func scheduleSave() {
@@ -46,14 +53,12 @@ final class CardSlot: Identifiable {
     }
 
     private func store() async {
-        let front = front
-        let back = back
+        let frontSide = Side(text: front, media: frontMedia)
+        let backSide = Side(text: back, media: backMedia)
+        let hasFront = !front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !frontMedia.isEmpty
         if let card {
-            let frontSide = Side(text: front, media: card.front.media)
-            let backSide = Side(text: back, media: card.back.media)
             // The core refuses an empty front; deleting a card is its own action.
-            guard !front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !frontSide.media.isEmpty,
-                  frontSide != card.front || backSide != card.back
+            guard hasFront, frontSide != card.front || backSide != card.back
             else { return }
             let id = card.id
             if let stored = await library.run({ collection in
@@ -62,11 +67,10 @@ final class CardSlot: Identifiable {
             }) {
                 self.card = stored
             }
-        } else if !front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else if hasFront {
             let deck = deck
             self.card = await library.run { collection in
-                let id = try collection.addCard(
-                    deck: deck, front: Side(text: front, media: []), back: Side(text: back, media: []), now: .current)
+                let id = try collection.addCard(deck: deck, front: frontSide, back: backSide, now: .current)
                 return try collection.card(id: id)
             }
         }

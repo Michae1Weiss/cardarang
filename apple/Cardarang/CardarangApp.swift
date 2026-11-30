@@ -32,6 +32,7 @@ struct CardarangApp: App {
                         }
                     }
             }
+            .environment(library)
             .sheet(isPresented: $capture.pending) {
                 CaptureForm(decks: DeckChoice.all(library.decks), save: { front, deck in
                     let saved = await library.addDraft(front, in: deck)

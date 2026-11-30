@@ -1,6 +1,6 @@
 // A card on a deck page, edited in place (PRODUCT.md, principle 6). Shaped like the card in a
 // session: at least square, the front at the top, the back below it, uncovered. A side shows its
-// Markdown until tapped, then its text.
+// Markdown until tapped, then its text; its media follow, each removed from its context menu.
 
 import SwiftUI
 
@@ -17,11 +17,13 @@ struct CardEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SideEditor(text: $slot.front, placeholder: slot.card == nil ? "New card" : "Front",
+            SideEditor(text: $slot.front, selection: $slot.frontSelection, media: $slot.frontMedia,
+                       placeholder: slot.card == nil ? "New card" : "Front",
                        font: .title2.weight(.semibold), field: .front(slot.id), focus: focus, fills: false)
                 .padding(.top, 20)
             Divider().padding(.horizontal, 24)
-            SideEditor(text: $slot.back, placeholder: "Back", font: .title3,
+            SideEditor(text: $slot.back, selection: $slot.backSelection, media: $slot.backMedia,
+                       placeholder: "Back", font: .title3,
                        field: .back(slot.id), focus: focus, fills: true)
         }
         // A front is one line: Return goes on to the back, as in a form.
@@ -64,6 +66,8 @@ struct CardEditor: View {
 
 private struct SideEditor: View {
     @Binding var text: String
+    @Binding var selection: TextSelection?
+    @Binding var media: [String]
     let placeholder: String
     let font: Font
     let field: CardField
@@ -74,21 +78,24 @@ private struct SideEditor: View {
 
     var body: some View {
         let editing = focus.wrappedValue == field || text.isEmpty
-        ZStack {
-            // Always laid out, so focusing it from the rendered text keeps the card's height.
-            TextField(placeholder, text: $text, axis: .vertical)
-                .font(font)
-                .multilineTextAlignment(.leading)
-                // Cards mix German and English; corrections in either language spoil the other.
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .focused(focus, equals: field)
-                .opacity(editing ? 1 : 0)
-            if !editing {
-                MarkdownText(text)
+        VStack(alignment: .leading, spacing: 12) {
+            ZStack {
+                // Always laid out, so focusing it from the rendered text keeps the card's height.
+                TextField(placeholder, text: $text, selection: $selection, axis: .vertical)
                     .font(font)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                    // Cards mix German and English; corrections in either language spoil the other.
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused(focus, equals: field)
+                    .opacity(editing ? 1 : 0)
+                if !editing {
+                    MarkdownText(text)
+                        .font(font)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            MediaList(ids: media) { id in media.removeAll { $0 == id } }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)

@@ -2,7 +2,9 @@
 // (PRODUCT.md 4.2), and always one empty card at the end for the next. The study button in the
 // navigation bar studies the deck with its sub-decks.
 
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DeckPage: View {
     let library: Library
@@ -16,6 +18,11 @@ struct DeckPage: View {
     /// The card deleted last, while Undo is offered for it.
     @State private var deleted: Deleted?
     @FocusState private var focus: CardField?
+    /// The side a medium being picked goes to: the picker takes the focus away.
+    @State private var mediaTarget: CardField?
+    @State private var pickingPhoto = false
+    @State private var photo: PhotosPickerItem?
+    @State private var pickingFile = false
     @Environment(\.dismiss) private var dismiss
 
     init(library: Library, deckID: String, path: Binding<[Route]>) {
@@ -61,6 +68,21 @@ struct DeckPage: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    ForEach(Formatting.allCases, id: \.self) { style in
+                        Button(style.title, systemImage: style.systemImage) { format(style) }
+                            .keyboardShortcut(style.key, modifiers: .command)
+                    }
+                    Spacer()
+                    Button("Add Photo", systemImage: "photo") {
+                        mediaTarget = focus
+                        pickingPhoto = true
+                    }
+                    Button("Add File", systemImage: "paperclip") {
+                        mediaTarget = focus
+                        pickingFile = true
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     if focus == nil {
                         StudyButton(outlook: library.deckOutlooks[deckID]) { path.append(.study(deckID)) }
@@ -118,12 +140,58 @@ struct DeckPage: View {
         } message: {
             Text("Its sub-decks and all their cards are deleted too.")
         }
+        .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: .any(of: [.images, .videos]))
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    await attach(data)
+                }
+            }
+        }
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.image, .audio, .movie]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            let data = try? Data(contentsOf: url)
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            if let data { Task { await attach(data) } }
+        }
         .task { await load() }
         .onAppear {
             // Where the next captured draft lands (issue #5).
             AppGroup.lastDeck = deckID
             Task { await library.refresh() }
         }
+    }
+
+    private func slot(for field: CardField?) -> (CardSlot, front: Bool)? {
+        switch field {
+        case let .front(id): slots.first { $0.id == id }.map { ($0, true) }
+        case let .back(id): slots.first { $0.id == id }.map { ($0, false) }
+        case nil: nil
+        }
+    }
+
+    private func format(_ style: Formatting) {
+        guard let (slot, front) = slot(for: focus) else { return }
+        if front {
+            style.apply(to: &slot.front, selection: &slot.frontSelection)
+        } else {
+            style.apply(to: &slot.back, selection: &slot.backSelection)
+        }
+    }
+
+    /// Adds the picked medium after the side's other media and gives the side its focus back.
+    private func attach(_ data: Data) async {
+        guard let target = mediaTarget, let (slot, front) = slot(for: target),
+              let id = await library.addMedia(data) else { return }
+        if front {
+            slot.frontMedia.append(id)
+        } else {
+            slot.backMedia.append(id)
+        }
+        focus = target
     }
 
     private var cardsHeader: String {

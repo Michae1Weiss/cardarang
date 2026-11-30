@@ -1,0 +1,183 @@
+// A side's media under its text (ADR 0007): pictures and animated GIFs at their shape, sound
+// behind a small play button, video in a player. The same on a deck page and in a session.
+
+import AVKit
+import ImageIO
+import SwiftUI
+import UIKit
+
+struct MediaList: View {
+    let ids: [String]
+    /// Offered in each medium's context menu while editing.
+    var remove: ((String) -> Void)? = nil
+
+    var body: some View {
+        if !ids.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(ids, id: \.self) { id in
+                    MediaView(id: id)
+                        .contextMenu {
+                            if let remove {
+                                Button("Remove", systemImage: "trash", role: .destructive) { remove(id) }
+                            }
+                        }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct MediaView: View {
+    let id: String
+    @Environment(Library.self) private var library
+    @State private var file: MediaFile?
+
+    var body: some View {
+        Group {
+            if let file {
+                switch file.media.kind {
+                case .image: PictureView(file: file)
+                case .audio: SoundButton(url: file.url)
+                case .video: VideoView(file: file)
+                }
+            } else {
+                Color.clear.frame(height: 32)
+            }
+        }
+        .task(id: id) { file = await library.mediaFile(id) }
+    }
+}
+
+/// At most this tall, so a portrait photo leaves room for the text.
+private let pictureHeight: CGFloat = 240
+
+private struct PictureView: View {
+    let file: MediaFile
+    @State private var image: UIImage?
+
+    var body: some View {
+        let width = CGFloat(file.media.width ?? 4)
+        let height = CGFloat(file.media.height ?? 3)
+        AnimatedImage(image: image)
+            .aspectRatio(width / max(height, 1), contentMode: .fit)
+            .frame(maxWidth: min(width, .infinity), maxHeight: min(height, pictureHeight), alignment: .leading)
+            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            .accessibilityLabel("Picture")
+            .task(id: file.url) {
+                let url = file.url
+                image = await Task.detached { Self.decode(url) }.value
+            }
+    }
+
+    /// Every frame of a GIF or animated WebP, else the one picture.
+    private nonisolated static func decode(_ url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        guard count > 1 else { return UIImage(contentsOfFile: url.path(percentEncoded: false)) }
+        var frames: [UIImage] = []
+        var duration = 0.0
+        for index in 0..<count {
+            guard let frame = CGImageSourceCreateImageAtIndex(source, index, nil) else { continue }
+            frames.append(UIImage(cgImage: frame))
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            let webp = properties?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+            let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] ?? gif?[kCGImagePropertyGIFDelayTime]
+                ?? webp?[kCGImagePropertyWebPUnclampedDelayTime] ?? webp?[kCGImagePropertyWebPDelayTime]) as? Double
+            duration += max(delay ?? 0.1, 0.02)
+        }
+        return UIImage.animatedImage(with: frames, duration: duration)
+    }
+}
+
+/// A UIImageView, the one image view that plays an animated UIImage.
+private struct AnimatedImage: UIViewRepresentable {
+    let image: UIImage?
+
+    func makeUIView(context: Context) -> UIImageView {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFill
+        view.clipsToBounds = true
+        view.backgroundColor = .tertiarySystemFill
+        // SwiftUI sets the size; the picture's own size must not push it.
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateUIView(_ view: UIImageView, context: Context) {
+        view.image = image
+        view.backgroundColor = image == nil ? .tertiarySystemFill : .clear
+    }
+}
+
+/// Plays the sound from the start, or stops it.
+private struct SoundButton: View {
+    let url: URL
+    @State private var player: AVAudioPlayer?
+    @State private var playing = false
+
+    var body: some View {
+        Button {
+            playing ? stop() : play()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: playing ? "stop.fill" : "play.fill")
+                Text(duration)
+                    .monospacedDigit()
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.14), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+        .accessibilityLabel(playing ? "Stop sound" : "Play sound")
+        .onAppear { player = try? AVAudioPlayer(contentsOf: url) }
+        .onDisappear { stop() }
+    }
+
+    private var duration: String {
+        let seconds = Int((player?.duration ?? 0).rounded())
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private func play() {
+        guard let player else { return }
+        // Heard with the ring switch on silent, as a sound the learner asked for.
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        player.currentTime = 0
+        player.play()
+        playing = true
+        let length = player.duration
+        Task {
+            try? await Task.sleep(for: .seconds(length))
+            if player.isPlaying == false { playing = false }
+        }
+    }
+
+    private func stop() {
+        player?.stop()
+        playing = false
+    }
+}
+
+private struct VideoView: View {
+    let file: MediaFile
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        let width = CGFloat(file.media.width ?? 16)
+        let height = CGFloat(file.media.height ?? 9)
+        VideoPlayer(player: player)
+            .aspectRatio(width / max(height, 1), contentMode: .fit)
+            .frame(maxHeight: pictureHeight, alignment: .leading)
+            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            .onAppear { player = AVPlayer(url: file.url) }
+            .onDisappear { player?.pause() }
+    }
+}
