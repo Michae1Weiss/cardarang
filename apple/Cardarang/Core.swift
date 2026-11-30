@@ -81,6 +81,8 @@ final class Library {
     private(set) var decks: [Deck] = []
     /// Per deck id, sub-decks included.
     private(set) var deckOutlooks: [String: Outlook] = [:]
+    /// Cards Recently Deleted offers.
+    private(set) var deletedCount = 0
     /// A message for the screen, set by the last call that failed.
     private(set) var failure: String?
 
@@ -127,6 +129,7 @@ final class Library {
             var total: Outlook
             var decks: [Deck]
             var outlooks: [String: Outlook]
+            var deleted: Int
         }
         let overview = await run { collection in
             let now = Now.current
@@ -139,12 +142,15 @@ final class Library {
             for deck in decks {
                 outlooks[deck.id] = try outlook(deck.id)
             }
-            return Overview(total: try outlook(nil), decks: decks, outlooks: outlooks)
+            let since = now.ms - Int64(TrashPage.days) * 86_400_000
+            return Overview(total: try outlook(nil), decks: decks, outlooks: outlooks,
+                            deleted: try collection.deletedCards(sinceMs: since).count)
         }
         if let overview {
             outlook = overview.total
             decks = overview.decks
             deckOutlooks = overview.outlooks
+            deletedCount = overview.deleted
         }
     }
 

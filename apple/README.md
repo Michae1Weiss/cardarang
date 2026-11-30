@@ -79,6 +79,7 @@ simulator with a `SIMCTL_CHILD_` prefix and to the iPhone with `--environment-va
 | `CARDARANG_SEED=replace` | deletes every deck, then seeds the sample decks |
 | `CARDARANG_DATA=<path>` | opens that collection instead of the App Group's |
 | `CARDARANG_OPEN=study` | starts in a session |
+| `CARDARANG_OPEN=trash` | starts on Recently Deleted |
 | `CARDARANG_OPEN=deck:<name>` | starts on that deck's page |
 | `CARDARANG_REVEAL=1` | uncovers the first card |
 | `CARDARANG_DRAG=<points>` | holds the first card dragged that far, negative to the left |

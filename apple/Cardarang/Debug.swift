@@ -18,6 +18,8 @@ enum Debug {
     static let seed = environment["CARDARANG_SEED"].flatMap { ["1", "replace"].contains($0) ? $0 : nil }
     /// `CARDARANG_OPEN=study` starts in a session.
     static let openStudy = environment["CARDARANG_OPEN"] == "study"
+    /// `CARDARANG_OPEN=trash` starts on Recently Deleted.
+    static let openTrash = environment["CARDARANG_OPEN"] == "trash"
     /// `CARDARANG_OPEN=deck:<name>` starts on that deck's page.
     static let openDeck = environment["CARDARANG_OPEN"].flatMap { open in
         open.hasPrefix("deck:") ? String(open.dropFirst(5)) : nil

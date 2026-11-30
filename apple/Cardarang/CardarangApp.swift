@@ -13,7 +13,7 @@ enum Route: Hashable {
 @main
 struct CardarangApp: App {
     @State private var library = Library()
-    @State private var path: [Route] = Debug.openStudy ? [.study(nil)] : []
+    @State private var path: [Route] = Debug.openStudy ? [.study(nil)] : Debug.openTrash ? [.trash] : []
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {

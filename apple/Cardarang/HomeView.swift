@@ -1,5 +1,5 @@
 // The first screen: the top-level decks, the study button for all of them and + for a new deck
-// in the navigation bar (PRODUCT.md, principle 1), and Recently Deleted.
+// in the navigation bar (PRODUCT.md, principle 1), and Recently Deleted under the decks.
 
 import SwiftUI
 
@@ -16,11 +16,17 @@ struct HomeView: View {
             if creating || !library.decks.isEmpty {
                 Section("Decks") {
                     DeckRows(library: library, parent: nil, creating: $creating)
-                }
-            }
-            Section {
-                NavigationLink(value: Route.trash) {
-                    Label("Recently Deleted", systemImage: "trash")
+                    // The last row of the list, as in Notes, and only while it has cards.
+                    if library.deletedCount > 0 {
+                        NavigationLink(value: Route.trash) {
+                            HStack {
+                                Label("Recently Deleted", systemImage: "trash")
+                                Spacer()
+                                Text("\(library.deletedCount)").monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(minHeight: DeckRows.rowHeight)
+                    }
                 }
             }
         }

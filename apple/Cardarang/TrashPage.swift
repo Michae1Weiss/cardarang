@@ -1,5 +1,7 @@
-// Recently Deleted: cards deleted in the last 30 days, each with its deck, restored with a tap.
-// Deleted cards stay in the collection as tombstones for sync; this page only shows them.
+// Recently Deleted, after the page of the same name in Notes and Photos: cards deleted in the
+// last 30 days in a compact list, restored by a swipe, the context menu, or several at once
+// under Select. Deleted cards stay in the collection as tombstones for sync; this page only
+// shows them.
 
 import SwiftUI
 
@@ -7,50 +9,62 @@ struct TrashPage: View {
     let library: Library
     @State private var cards: [Card] = []
     @State private var loaded = false
+    @State private var selection: Set<String> = []
+    @State private var editMode: EditMode = .inactive
 
     /// How far back the page reaches; older deletions are kept but not offered.
     static let days = 30
 
     var body: some View {
-        List {
+        List(selection: $selection) {
             Section {
                 ForEach(cards, id: \.id) { card in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(MarkdownText.plain(card.front.text))
-                                .font(.headline)
-                            if !card.back.text.isEmpty {
-                                Text(MarkdownText.plain(card.back.text))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                            if let deck = library.deck(card.deck) {
-                                Label(library.path(of: deck), systemImage: "rectangle.stack")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
+                    TrashRow(card: card, deck: library.deck(card.deck).map(library.path(of:)))
+                        .swipeActions {
+                            Button("Restore", systemImage: "arrow.uturn.backward") { restore([card.id]) }
+                                .tint(.accentColor)
                         }
-                        Spacer()
-                        Button("Restore") { restore(card) }
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
-                    }
-                    .padding(.vertical, 4)
+                        .contextMenu {
+                            Button("Restore", systemImage: "arrow.uturn.backward") { restore([card.id]) }
+                        }
                 }
             } footer: {
                 if !cards.isEmpty {
-                    Text("Deleted cards are listed here for \(Self.days) days.")
+                    Text("Cards are listed here for \(Self.days) days.")
                 }
             }
         }
+        .environment(\.editMode, $editMode)
         .overlay {
             if loaded && cards.isEmpty {
-                ContentUnavailableView("No deleted cards", systemImage: "trash",
-                                       description: Text("Cards you delete are listed here for \(Self.days) days."))
+                ContentUnavailableView("No Deleted Cards", systemImage: "trash",
+                                       description: Text("Cards are listed here for \(Self.days) days."))
             }
         }
         .navigationTitle("Recently Deleted")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !cards.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(editMode.isEditing ? "Done" : "Select") {
+                        withAnimation {
+                            editMode = editMode.isEditing ? .inactive : .active
+                            selection = []
+                        }
+                    }
+                    .fontWeight(editMode.isEditing ? .semibold : .regular)
+                }
+            }
+            if editMode.isEditing {
+                ToolbarItem(placement: .bottomBar) {
+                    if selection.isEmpty {
+                        Button("Restore All") { restore(Set(cards.map(\.id))) }
+                    } else {
+                        Button("Restore \(selection.count)") { restore(selection) }
+                    }
+                }
+            }
+        }
         .task { await load() }
     }
 
@@ -62,11 +76,45 @@ struct TrashPage: View {
         loaded = true
     }
 
-    private func restore(_ card: Card) {
-        withAnimation { cards.removeAll { $0.id == card.id } }
+    private func restore(_ ids: Set<String>) {
+        withAnimation {
+            cards.removeAll { ids.contains($0.id) }
+            selection = []
+            if cards.isEmpty { editMode = .inactive }
+        }
         Task {
-            _ = await library.run { try $0.restoreCard(id: card.id, now: .current) }
+            _ = await library.run { collection in
+                for id in ids {
+                    try collection.restoreCard(id: id, now: .current)
+                }
+            }
             await library.refresh()
         }
+    }
+}
+
+/// The front as the title, the back and the deck as small lines under it, one line each.
+private struct TrashRow: View {
+    let card: Card
+    let deck: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(MarkdownText.plain(card.front.text))
+                .fontWeight(.semibold)
+                .lineLimit(1)
+            let back = MarkdownText.plain(card.back.text).replacingOccurrences(of: "\n", with: " ")
+            Text(back.isEmpty ? "Draft" : back)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if let deck {
+                Text(deck)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 1)
     }
 }
