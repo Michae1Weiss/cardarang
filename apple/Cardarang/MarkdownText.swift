@@ -66,14 +66,37 @@ struct MarkdownText: View {
         .joined(separator: "\n")
     }
 
+    /// Code wraps only after punctuation, never with a hyphen inside a name (`Hash-Map`): a
+    /// zero-width space after punctuation allows a break there, a word joiner between other
+    /// characters forbids one.
+    private static func unhyphenated(_ code: String) -> String {
+        var result = ""
+        var previous: Character?
+        for character in code {
+            if let previous {
+                let breakable = previous.isPunctuation || previous.isSymbol || previous.isWhitespace
+                if breakable {
+                    if !previous.isWhitespace { result.append("\u{200B}") }
+                } else if !character.isWhitespace {
+                    result.append("\u{2060}")
+                }
+            }
+            result.append(character)
+            previous = character
+        }
+        return result
+    }
+
     private static func attributed(_ spans: [Span]) -> AttributedString {
         var result = AttributedString()
         for span in spans {
-            var part = AttributedString(span.text)
+            var part = AttributedString(span.style.code ? unhyphenated(span.text) : span.text)
             var intent: InlinePresentationIntent = []
             if span.style.bold { intent.insert(.stronglyEmphasized) }
             if span.style.italic { intent.insert(.emphasized) }
-            if span.style.code { intent.insert(.code) }
+            if span.style.code {
+                intent.insert(.code)
+            }
             if span.style.strikethrough { intent.insert(.strikethrough) }
             part.inlinePresentationIntent = intent
             if span.style.underline { part.swiftUI.underlineStyle = .single }
