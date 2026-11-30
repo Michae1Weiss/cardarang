@@ -62,6 +62,9 @@ struct HomeView: View {
             }
         }
         .toolbar(searching ? .hidden : .automatic, for: .navigationBar)
+        // The study button's bar too: hidden, not just empty, or it kept its height under the
+        // search bar, which floated above it whenever the keyboard was down.
+        .toolbar(searching ? .hidden : .automatic, for: .bottomBar)
         .toolbar {
             HomeToolbar(library: library, path: $path, creating: $creating, searching: searching) {
                 withAnimation(.snappy) { searching = true }
