@@ -8,11 +8,15 @@ import UniformTypeIdentifiers
 struct DeckPage: View {
     let library: Library
     let deckID: String
+    /// The card to scroll to as the page opens, from search.
+    let card: String?
     @Binding var path: [Route]
     /// The deck's cards, then exactly one empty slot.
     @State private var slots: [CardSlot] = []
     @State private var title = ""
     @State private var confirmingDelete = false
+    /// The slot of `card`, marked for a moment once the page has scrolled to it.
+    @State private var found: UUID?
     /// The card deleted last, while Undo is offered for it.
     @State private var deleted: Deleted?
     @FocusState private var focus: CardField?
@@ -23,9 +27,10 @@ struct DeckPage: View {
     @State private var pickingFile = false
     @Environment(\.dismiss) private var dismiss
 
-    init(library: Library, deckID: String, path: Binding<[Route]>) {
+    init(library: Library, deckID: String, card: String? = nil, path: Binding<[Route]>) {
         self.library = library
         self.deckID = deckID
+        self.card = card
         _path = path
         // Known before the page appears, so the title slides in with it instead of after.
         _title = State(initialValue: library.deck(deckID)?.name ?? "")
@@ -37,6 +42,11 @@ struct DeckPage: View {
                 Section {
                     ForEach(slots) { slot in
                         CardEditor(slot: slot, focus: $focus)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                    .strokeBorder(.tint, lineWidth: 3)
+                                    .opacity(found == slot.id ? 1 : 0)
+                            }
                             .id(slot.id)
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                             .listRowBackground(Color.clear)
@@ -59,6 +69,21 @@ struct DeckPage: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            // From search: to the card, outlined until it has been seen.
+            .onChange(of: slots.count) { before, _ in
+                guard before == 0, let card, let slot = slots.first(where: { $0.card?.id == card }) else { return }
+                Task {
+                    // Twice: the list knows the heights of cards above only once it has laid
+                    // them out on the way down, so the first jump falls short.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    scroller.scrollTo(slot.id, anchor: .top)
+                    try? await Task.sleep(for: .milliseconds(150))
+                    scroller.scrollTo(slot.id, anchor: .top)
+                    withAnimation(.easeIn(duration: 0.2)) { found = slot.id }
+                    try? await Task.sleep(for: .seconds(1.6))
+                    withAnimation(.easeOut(duration: 0.6)) { found = nil }
+                }
+            }
             // The card being written to the top, once the keyboard is up and the list knows its
             // new height: text runs top down, so front and back start there, above the keyboard.
             .onChange(of: focus) { _, field in
@@ -97,23 +122,33 @@ struct DeckPage: View {
                 }
             }
         }
-        // Below the list, not over it: over it, taps went to the card underneath.
-        .safeAreaInset(edge: .bottom) {
-            if focus != nil {
-                // Ours, not the keyboard toolbar: that one sits tight on the keys; Notes leaves a gap.
-                FormatBar(format: format, addPhoto: {
+        .toolbar {
+            // The system's bar on the keyboard: Liquid Glass buttons that move with the keys.
+            ToolbarItemGroup(placement: .keyboard) {
+                ForEach(Formatting.allCases, id: \.self) { style in
+                    Button(style.title, systemImage: style.systemImage) { format(style) }
+                        .keyboardShortcut(style.key, modifiers: .command)
+                }
+                Spacer()
+                Button("Add Photo", systemImage: "photo") {
                     mediaTarget = focus
                     pickingPhoto = true
-                }, addFile: {
+                }
+                Button("Add File", systemImage: "paperclip") {
                     mediaTarget = focus
                     pickingFile = true
-                })
-            } else if let deleted {
+                }
+            }
+        }
+        // Below the list, not over it: over it, taps went to the card underneath.
+        .safeAreaInset(edge: .bottom) {
+            if let deleted, focus == nil {
                 UndoBanner(text: "Card deleted") { restore(deleted) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: deleted?.id)
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle($title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
@@ -272,43 +307,5 @@ struct UndoBanner: View {
         .background(.regularMaterial, in: .capsule)
         .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
         .padding(.bottom, 12)
-    }
-}
-
-/// Formatting and media for the side being written, floating above the keyboard.
-private struct FormatBar: View {
-    let format: (Formatting) -> Void
-    let addPhoto: () -> Void
-    let addFile: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(Formatting.allCases, id: \.self) { style in
-                Button(style.title, systemImage: style.systemImage) { format(style) }
-                    .keyboardShortcut(style.key, modifiers: .command)
-            }
-            Spacer()
-            Button("Add Photo", systemImage: "photo", action: addPhoto)
-            Button("Add File", systemImage: "paperclip", action: addFile)
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .font(.title3)
-        .padding(.horizontal, 18)
-        .frame(height: 48)
-        .modifier(BarBackground())
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
-    }
-}
-
-/// Liquid Glass from iOS 26, a material capsule before it.
-private struct BarBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: .capsule)
-        } else {
-            content.background(.regularMaterial, in: .capsule)
-        }
     }
 }

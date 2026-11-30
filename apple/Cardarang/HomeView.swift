@@ -1,5 +1,5 @@
-// The Decks tab: the top-level decks under a title as Photos' library has it; the study button
-// for all of them and + for a new deck beside the title (PRODUCT.md, principle 1).
+// The Decks tab: every deck under a title as Photos' library has it, with search and + beside it.
+// Studying every deck is the tab bar's corner button (CardarangApp).
 
 import SwiftUI
 
@@ -32,10 +32,7 @@ struct HomeView: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                StudyButton(outlook: library.outlook) {
-                    endEditing()
-                    path.append(.study(nil))
-                }
+                Button("Search", systemImage: "magnifyingglass") { path.append(.search) }
             }
             ToolbarItem(placement: .primaryAction) {
                 // While a deck is named, the same place ends it, as in Notes.

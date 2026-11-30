@@ -39,16 +39,12 @@ private struct ProminentGlass: ViewModifier {
 
 /// Every deck, one level (PRODUCT.md 4.3); while `creating`, first a row to name a new one.
 struct DeckRows: View {
-    /// One height for every row, so a row being named is as tall as the others.
-    static let rowHeight: CGFloat = 44
-
     let library: Library
     @Binding var creating: Bool
 
     var body: some View {
         if creating {
             NewDeckRow(library: library, creating: $creating)
-                .frame(minHeight: DeckRows.rowHeight)
         }
         ForEach(library.decks, id: \.id) { deck in
             DeckRow(library: library, deck: deck)
@@ -78,8 +74,6 @@ private struct DeckRow: View {
                     }
             } else {
                 NavigationLink(value: Route.deck(deck.id)) {
-                    // The height on the label, not around the row: around it, a swiped row slid
-                    // its name out of the capsule iOS 26 shrinks it into.
                     HStack {
                         Text(deck.name)
                         Spacer()
@@ -88,7 +82,6 @@ private struct DeckRow: View {
                             Text("\(due)").monospacedDigit().foregroundStyle(.secondary)
                         }
                     }
-                    .frame(minHeight: DeckRows.rowHeight)
                 }
             }
         }
