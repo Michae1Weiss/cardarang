@@ -22,7 +22,6 @@ struct StudyView: View {
     /// Set while the card is dragged past the throw threshold; crossing it is felt.
     @State private var armed = false
     @FocusState private var focused: Bool
-    @Environment(\.dismiss) private var dismiss
 
     /// A drag past this fraction of the width grades the card when released.
     private let throwFraction: CGFloat = 0.35
@@ -51,13 +50,10 @@ struct StudyView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
-        // Without the system back button there is no back swipe either, which from iOS 26 starts
-        // anywhere on the screen and would take a swipe right away from grading.
-        .navigationBarBackButtonHidden()
+        // The back button and the edge swipe stay; the back swipe iOS 26 starts anywhere on the
+        // screen would take a swipe right away from grading.
+        .background(ContentSwipeBackBlocker())
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Close", systemImage: "xmark") { dismiss() }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Previous card", systemImage: "arrow.uturn.backward", action: back)
                     .disabled(!session.canGoBack || throwing)
@@ -198,6 +194,31 @@ struct StudyView: View {
             below = session.underneath
             offset = .zero
             self.revealed = revealed
+        }
+    }
+}
+
+/// While its view is on screen, turns off the navigation stack's back swipe that starts anywhere
+/// on the content (iOS 26); the swipe from the edge is a separate gesture and stays.
+private struct ContentSwipeBackBlocker: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            setContentSwipe(enabled: false)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            setContentSwipe(enabled: true)
+        }
+
+        private func setContentSwipe(enabled: Bool) {
+            if #available(iOS 26.0, *) {
+                navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = enabled
+            }
         }
     }
 }

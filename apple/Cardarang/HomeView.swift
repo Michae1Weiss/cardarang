@@ -40,10 +40,17 @@ struct HomeView: View {
         .navigationTitle("Cardarang")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                StudyButton(outlook: library.outlook) { path.append(.study(nil)) }
+                if !creating {
+                    StudyButton(outlook: library.outlook) { path.append(.study(nil)) }
+                }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("New deck", systemImage: "plus") { creating = true }
+                // While a deck is named, the same place ends it, as in Notes.
+                if creating {
+                    Button("Done", systemImage: "checkmark") { endEditing() }
+                } else {
+                    Button("New deck", systemImage: "plus") { creating = true }
+                }
             }
         }
         .onAppear { Task { await library.refresh() } }

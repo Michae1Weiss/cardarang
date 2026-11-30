@@ -54,7 +54,6 @@ struct DeckRows: View {
         }
         ForEach(library.children(of: parent), id: \.id) { deck in
             DeckRow(library: library, deck: deck)
-                .frame(minHeight: DeckRows.rowHeight)
         }
     }
 }
@@ -81,6 +80,8 @@ private struct DeckRow: View {
                     }
             } else {
                 NavigationLink(value: Route.deck(deck.id)) {
+                    // The height on the label, not around the row: around it, a swiped row slid
+                    // its name out of the capsule iOS 26 shrinks it into.
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(deck.name)
@@ -97,6 +98,7 @@ private struct DeckRow: View {
                             Text("\(due)").monospacedDigit().foregroundStyle(.secondary)
                         }
                     }
+                    .frame(minHeight: DeckRows.rowHeight)
                 }
             }
         }
@@ -152,7 +154,8 @@ extension View {
     }
 }
 
-/// Focused as it appears; Return creates the deck, an empty name or leaving the row cancels.
+/// Focused as it appears. Return, Done in the navigation bar or leaving the row creates the deck;
+/// with no name typed, leaving cancels.
 private struct NewDeckRow: View {
     let library: Library
     let parent: String?
@@ -167,13 +170,22 @@ private struct NewDeckRow: View {
             .submitLabel(.done)
             .focused($focused)
             .onAppear { focused = true }
-            .onSubmit {
-                creating = false
-                let typed = name
-                Task { await library.createDeck(typed, parent: parent) }
-            }
+            .onSubmit(finish)
             .onChange(of: focused) { _, now in
-                if !now && name.trimmingCharacters(in: .whitespaces).isEmpty { creating = false }
+                if !now { finish() }
             }
     }
+
+    private func finish() {
+        guard creating else { return }
+        creating = false
+        let typed = name
+        Task { await library.createDeck(typed, parent: parent) }
+    }
+}
+
+/// Ends typing anywhere: what a Done button does in the navigation bar.
+@MainActor
+func endEditing() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }

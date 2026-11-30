@@ -67,31 +67,31 @@ struct DeckPage: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    ForEach(Formatting.allCases, id: \.self) { style in
-                        Button(style.title, systemImage: style.systemImage) { format(style) }
-                            .keyboardShortcut(style.key, modifiers: .command)
-                    }
-                    Spacer()
-                    Button("Add Photo", systemImage: "photo") {
-                        mediaTarget = focus
-                        pickingPhoto = true
-                    }
-                    Button("Add File", systemImage: "paperclip") {
-                        mediaTarget = focus
-                        pickingFile = true
-                    }
+            // The card being written to the top, once the keyboard is up and the list knows its
+            // new height: text runs top down, so front and back start there, above the keyboard.
+            .onChange(of: focus) { _, field in
+                guard let field else { return }
+                let id = switch field {
+                case let .front(id), let .back(id): id
                 }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation { scroller.scrollTo(id, anchor: .top) }
+                }
+            }
+            .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    if focus == nil {
+                    if focus == nil && !creatingDeck {
                         StudyButton(outlook: library.deckOutlooks[deckID]) { path.append(.study(deckID)) }
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     // While writing, the same place ends it, as in Notes.
-                    if focus != nil {
-                        Button("Done", systemImage: "checkmark") { focus = nil }
+                    if focus != nil || creatingDeck {
+                        Button("Done", systemImage: "checkmark") {
+                            focus = nil
+                            endEditing()
+                        }
                     } else {
                         Button("New card", systemImage: "plus") {
                             guard let blank = slots.last else { return }
@@ -104,7 +104,16 @@ struct DeckPage: View {
         }
         // Below the list, not over it: over it, taps went to the card underneath.
         .safeAreaInset(edge: .bottom) {
-            if let deleted {
+            if focus != nil {
+                // Ours, not the keyboard toolbar: that one sits tight on the keys; Notes leaves a gap.
+                FormatBar(format: format, addPhoto: {
+                    mediaTarget = focus
+                    pickingPhoto = true
+                }, addFile: {
+                    mediaTarget = focus
+                    pickingFile = true
+                })
+            } else if let deleted {
                 UndoBanner(text: "Card deleted") { restore(deleted) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -269,5 +278,43 @@ struct UndoBanner: View {
         .background(.regularMaterial, in: .capsule)
         .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
         .padding(.bottom, 12)
+    }
+}
+
+/// Formatting and media for the side being written, floating above the keyboard.
+private struct FormatBar: View {
+    let format: (Formatting) -> Void
+    let addPhoto: () -> Void
+    let addFile: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Formatting.allCases, id: \.self) { style in
+                Button(style.title, systemImage: style.systemImage) { format(style) }
+                    .keyboardShortcut(style.key, modifiers: .command)
+            }
+            Spacer()
+            Button("Add Photo", systemImage: "photo", action: addPhoto)
+            Button("Add File", systemImage: "paperclip", action: addFile)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.title3)
+        .padding(.horizontal, 18)
+        .frame(height: 48)
+        .modifier(BarBackground())
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+    }
+}
+
+/// Liquid Glass from iOS 26, a material capsule before it.
+private struct BarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content.background(.regularMaterial, in: .capsule)
+        }
     }
 }
