@@ -111,10 +111,16 @@ final class Library {
                 }
                 if try collection.decks().isEmpty {
                     try Debug.seedSampleDecks(collection)
+                    if seed == "history" { try Debug.seedHistory(collection) }
                 }
             }
         }
         await refresh()
+    }
+
+    /// Two years back, for a year compared with the one before, and a month ahead.
+    func progress() async -> Progress? {
+        await run { try $0.progress(now: .current, pastDays: 730, comingDays: 31) }
     }
 
     func refresh() async {

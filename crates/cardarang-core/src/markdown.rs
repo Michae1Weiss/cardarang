@@ -139,10 +139,10 @@ impl Builder {
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::HtmlBlock | TagEnd::BlockQuote(_) => {
-                if self.item.is_none() {
-                    self.flush();
-                }
+            TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::HtmlBlock | TagEnd::BlockQuote(_)
+                if self.item.is_none() =>
+            {
+                self.flush();
             }
             TagEnd::Item => {
                 self.flush();

@@ -150,6 +150,33 @@ pub struct StudyCounts {
     pub new: u32,
 }
 
+/// The answers of one study day; `recalls` are answers to cards last seen on an earlier day,
+/// `remembered` those of them answered Knew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct StudyDay {
+    pub answers: u32,
+    pub recalls: u32,
+    pub remembered: u32,
+}
+
+/// Studyable cards by stage: known from an interval of three weeks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct CardStages {
+    pub new: u32,
+    pub learning: u32,
+    pub known: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Progress {
+    /// Oldest first; the last one is today.
+    pub days: Vec<StudyDay>,
+    /// Cards due per study day, today (with overdue cards) first.
+    pub coming: Vec<u32>,
+    pub streak: u32,
+    pub stages: CardStages,
+}
+
 /// The answer that counts in a slot; `None` once it was undone.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ReviewSlot {
@@ -314,6 +341,22 @@ impl CardCollection {
 
     pub fn reviewed_today(&self, now: Now) -> Result<u32> {
         Ok(self.lock().reviewed_today(now.into())?)
+    }
+
+    /// Over all decks: the last `past_days` study days and the next `coming_days`.
+    pub fn progress(&self, now: Now, past_days: u32, coming_days: u32) -> Result<Progress> {
+        let p = self.lock().progress(now.into(), past_days, coming_days)?;
+        let s = p.stages;
+        Ok(Progress {
+            days: p
+                .days
+                .into_iter()
+                .map(|d| StudyDay { answers: d.answers, recalls: d.recalls, remembered: d.remembered })
+                .collect(),
+            coming: p.coming,
+            streak: p.streak,
+            stages: CardStages { new: s.new, learning: s.learning, known: s.known },
+        })
     }
 
     /// A card with an empty back is stored as a draft.

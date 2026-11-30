@@ -6,6 +6,7 @@ mod markdown;
 mod media;
 mod schedule;
 mod schema;
+mod stats;
 mod sync;
 mod time;
 
@@ -13,6 +14,7 @@ pub use collection::{Card, CardId, Collection, Deck, DeckId, ReviewId, ReviewSlo
 pub use markdown::{Block, ListMarker, RichText, Span, Style};
 pub use media::{MAX_MEDIA_BYTES, Media, MediaId, MediaKind};
 pub use schedule::{Answer, Review, Schedule, Scheduler};
+pub use stats::{CardStages, KNOWN_AFTER_DAYS, Progress, StudyDay};
 pub use sync::{CardRow, ChangeSet, DeckRow, MediaRow, Pull, ReviewRow, SyncReport, SyncServer};
 pub use time::Now;
 

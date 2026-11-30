@@ -37,6 +37,17 @@ The project's terms. Code uses the same words (snake case), so a term can be sea
 **new card**
 : A card with no reviews. At most 20 are introduced per study day, across all decks.
 
+**learning**, **known**
+: A card answered at least once is learning while its interval is under three weeks, known from
+  then on (`KNOWN_AFTER_DAYS`).
+
+**recall**
+: The first answer of a study day to a card last answered on an earlier day: the answers that
+  test memory. **Remembered** is the share of recalls answered `Knew`; FSRS aims at 90%.
+
+**streak**
+: Study days in a row with at least one answer, ending today, or yesterday while today has none.
+
 **due**
 : A card whose due time has passed. A card due within the **learn-ahead** window (20 minutes)
   may be shown early so a session does not stall on one card.

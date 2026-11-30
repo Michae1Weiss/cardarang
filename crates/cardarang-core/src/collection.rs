@@ -120,7 +120,7 @@ WITH RECURSIVE scope(id) AS (
 
 /// Cards that can be studied: not deleted, not drafts. `Side` is stored trimmed with `'[]'`
 /// for no media, so an empty back is exactly these two values.
-const STUDYABLE: &str = "c.deleted = 0 AND NOT (c.back = '' AND c.back_media = '[]')";
+pub(crate) const STUDYABLE: &str = "c.deleted = 0 AND NOT (c.back = '' AND c.back_media = '[]')";
 
 const CARD_COLUMNS: &str = "c.id, c.deck_id, c.front, c.front_media, c.back, c.back_media";
 

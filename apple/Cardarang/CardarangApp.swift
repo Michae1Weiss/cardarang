@@ -8,6 +8,7 @@ enum Route: Hashable {
     /// `nil` studies every deck.
     case study(String?)
     case trash
+    case measure(Measure)
 }
 
 enum AppTab: Hashable {
@@ -28,6 +29,8 @@ struct RouteDestination: View {
             StudyView(library: library, scope: scope)
         case .trash:
             TrashPage(library: library)
+        case let .measure(measure):
+            MeasurePage(measure: measure, library: library)
         }
     }
 }
@@ -35,9 +38,9 @@ struct RouteDestination: View {
 @main
 struct CardarangApp: App {
     @State private var library = Library()
-    @State private var tab: AppTab = Debug.openTrash ? .progress : .decks
+    @State private var tab: AppTab = Debug.openTrash || Debug.openProgressTab ? .progress : .decks
     @State private var path: [Route] = Debug.openStudy ? [.study(nil)] : []
-    @State private var progressPath: [Route] = Debug.openTrash ? [.trash] : []
+    @State private var progressPath: [Route] = Debug.openTrash ? [.trash] : Debug.openProgress.map { [$0] } ?? []
     @State private var searchPath: [Route] = []
     @State private var capture = CaptureRequest.shared
     @Environment(\.scenePhase) private var scenePhase
