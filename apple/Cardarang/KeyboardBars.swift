@@ -26,6 +26,7 @@ struct SearchBar: View {
                     Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
                         .labelStyle(.iconOnly)
                         .foregroundStyle(.secondary)
+                        .buttonStyle(.plain)
                 }
             }
             .font(.body)
@@ -33,14 +34,15 @@ struct SearchBar: View {
             .frame(height: KeyboardBar.height)
             .glassCapsule()
 
-            Button("Close Search", systemImage: "xmark", action: close)
-                .labelStyle(.iconOnly)
-                .font(.title3.weight(.medium))
-                .foregroundStyle(.primary)
-                .frame(width: KeyboardBar.height, height: KeyboardBar.height)
-                .glassCapsule()
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: KeyboardBar.height - 14, height: KeyboardBar.height - 14)
+            }
+            .accessibilityLabel("Close Search")
+            .modifier(GlassCircleButton())
         }
-        .buttonStyle(.plain)
         .modifier(KeyboardBar())
     }
 }
@@ -95,12 +97,25 @@ struct KeyboardBar: ViewModifier {
     }
 }
 
+/// The system's glass button, round: a button style, so the tap always reaches the action. Glass
+/// made interactive around a plain button took the touch on the iPhone and close did nothing.
+private struct GlassCircleButton: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glass).buttonBorderShape(.circle)
+        } else {
+            content.buttonStyle(.bordered).buttonBorderShape(.circle)
+        }
+    }
+}
+
 extension View {
-    /// Liquid Glass from iOS 26, a material capsule before it.
+    /// Liquid Glass from iOS 26, a material capsule before it. Not interactive: the buttons in
+    /// it must get the touches.
     @ViewBuilder
     func glassCapsule() -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: .capsule)
+            glassEffect(.regular, in: .capsule)
         } else {
             background(.regularMaterial, in: .capsule)
         }

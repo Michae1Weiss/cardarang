@@ -88,9 +88,9 @@ private struct DeckRow: View {
                         Spacer()
                         if ready > 0 {
                             // White on the tint in a pill, round for one digit, as a badge.
+                            // Proportional digits: a tabular "1" stood off the pill's middle.
                             Text("\(ready)")
                                 .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8)
                                 .frame(minWidth: 26, minHeight: 26)
