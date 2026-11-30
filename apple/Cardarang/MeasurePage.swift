@@ -1,5 +1,5 @@
 // One measure of the Progress tab over a chosen span, as a measure's page in Health: the span's
-// number on top, a bar per day, week or month, and a line or two on what stands out.
+// number on top and a bar per day, week or month.
 
 import Charts
 import SwiftUI
@@ -25,15 +25,6 @@ enum Period: String, CaseIterable, Identifiable {
         case .month: 30
         case .halfYear: 26
         case .year: 12
-        }
-    }
-
-    var name: String {
-        switch self {
-        case .week: "week"
-        case .month: "month"
-        case .halfYear: "half year"
-        case .year: "year"
         }
     }
 }
@@ -81,12 +72,10 @@ struct MeasurePage: View {
                     .padding(.vertical, 4)
                 }
             }
-            if progress != nil, !highlights.isEmpty {
-                Section("Highlights") {
-                    ForEach(highlights, id: \.self) { Text($0) }
-                }
-            }
         }
+        // The periods right under the bar and the chart right under them, as in Health.
+        .listSectionSpacing(12)
+        .contentMargins(.top, 4, for: .scrollContent)
         .navigationTitle(measure.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { progress = await library.progress() }
@@ -106,15 +95,15 @@ struct MeasurePage: View {
         }
     }
 
-    /// The first day of the span's first bar, `periods` spans back (0 for the current one).
-    private func spanStart(_ span: Period, back periods: Int = 0) -> Date {
+    /// The first day of the span's first bar.
+    private func spanStart(_ span: Period) -> Date {
         let current = calendar.dateInterval(of: span.bar, for: today)?.start ?? today
-        return calendar.date(byAdding: span.bar, value: -(span.bars * (periods + 1) - 1), to: current) ?? today
+        return calendar.date(byAdding: span.bar, value: -(span.bars - 1), to: current) ?? today
     }
 
-    private func bars(back periods: Int = 0) -> [Bar] {
-        let start = spanStart(span, back: periods)
-        let end = periods == 0 ? today.addingTimeInterval(1) : spanStart(span, back: periods - 1)
+    private func bars() -> [Bar] {
+        let start = spanStart(span)
+        let end = today.addingTimeInterval(1)
         var bars = (0 ..< span.bars).compactMap { calendar.date(byAdding: span.bar, value: $0, to: start) }.map { Bar(date: $0) }
         for entry in dated where entry.date >= start && entry.date < end {
             guard let bar = calendar.dateInterval(of: span.bar, for: entry.date)?.start,
@@ -170,32 +159,6 @@ struct MeasurePage: View {
             ? (today, comingDays.last?.date ?? today)
             : (spanStart(span), today)
         return (start ..< end.addingTimeInterval(1)).formatted(.interval.day().month(.abbreviated).year())
-    }
-
-    private var highlights: [String] {
-        switch measure {
-        case .studied:
-            var lines: [String] = []
-            let now = total(bars()), before = total(bars(back: 1))
-            if before > 0 {
-                let change = Int((Double(now - before) / Double(before) * 100).rounded())
-                lines.append(change == 0
-                    ? "You studied as much as the \(span.name) before."
-                    : "You studied \(abs(change))% \(change > 0 ? "more" : "less") than the \(span.name) before.")
-            }
-            if let best = bars().max(by: { $0.day.answers < $1.day.answers }), best.day.answers > 0, span.bar == .day {
-                lines.append("Most on \(best.date.formatted(.dateTime.weekday(.wide).day().month())): \(best.day.answers) cards.")
-            }
-            return lines
-        case .comingUp:
-            var lines = ["New cards are not counted: up to 20 a day come on top."]
-            if let busiest = comingDays.max(by: { $0.cards < $1.cards }), busiest.cards > 0 {
-                lines.insert("Busiest: \(busiest.date.formatted(.dateTime.weekday(.wide).day().month())), \(busiest.cards) cards.", at: 0)
-            }
-            return lines
-        case .remembered:
-            return ["Counts the first answer of a day to a card studied on an earlier day. The schedule aims at 90%."]
-        }
     }
 
     // MARK: Chart

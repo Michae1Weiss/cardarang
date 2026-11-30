@@ -43,7 +43,7 @@ enum Debug {
     /// `CARDARANG_DRAG=<points>` holds the first card dragged that far, negative to the left.
     static let drag = environment["CARDARANG_DRAG"].flatMap(Double.init) ?? 0
 
-    /// The decks of the core's `seed` example, so every front end shows the same samples.
+    /// The cards of the core's `seed` example in two decks, one level as on the iPhone.
     static func seedSampleDecks(_ collection: CardCollection) throws {
         let now = Now.current
         func side(_ text: String) -> Side { Side(text: text, media: []) }
@@ -52,25 +52,22 @@ enum Debug {
         }
 
         let german = try collection.createDeck(name: "German", parent: nil, now: now)
-        let everyday = try collection.createDeck(name: "Everyday", parent: german, now: now)
-        let sayings = try collection.createDeck(name: "Sayings", parent: german, now: now)
         let english = try collection.createDeck(name: "English", parent: nil, now: now)
-        let idioms = try collection.createDeck(name: "Idioms", parent: english, now: now)
         for (deck, front, back) in [
-            (everyday, "die Ausrede", "the excuse"),
-            (everyday, "Feierabend", "the *end* of the working day\n<u>after work</u>"),
-            (everyday, "sich etwas einbilden", "to imagine something that **isn't** true"),
-            (everyday, "verschlimmbessern", "to make something worse by trying to improve it"),
-            (everyday, "das Fernweh", ""),
-            (sayings, "Das ist mir Wurst.", "I don't care."),
-            (sayings, "Ich verstehe nur Bahnhof.", "It's all Greek to me."),
-            (idioms, "to bite the bullet", "in den sauren Apfel beißen"),
-            (idioms, "a piece of cake", "ein Kinderspiel"),
-            (idioms, "to become", "- werden\n- *not* bekommen (= to get)"),
+            (german, "die Ausrede", "the excuse"),
+            (german, "Feierabend", "the *end* of the working day\n<u>after work</u>"),
+            (german, "sich etwas einbilden", "to imagine something that **isn't** true"),
+            (german, "verschlimmbessern", "to make something worse by trying to improve it"),
+            (german, "das Fernweh", ""),
+            (german, "Das ist mir Wurst.", "I don't care."),
+            (german, "Ich verstehe nur Bahnhof.", "It's all Greek to me."),
+            (english, "to bite the bullet", "in den sauren Apfel beißen"),
+            (english, "a piece of cake", "ein Kinderspiel"),
+            (english, "to become", "- werden\n- *not* bekommen (= to get)"),
         ] {
             _ = try add(deck, front, back)
         }
-        let forgotten = try add(idioms, "to call it a day", "Feierabend machen")
+        let forgotten = try add(english, "to call it a day", "Feierabend machen")
         let earlier = Now(ms: now.ms - 600_000, utcOffsetSecs: now.utcOffsetSecs)
         _ = try collection.answer(card: forgotten, answer: .forgot, now: earlier)
     }

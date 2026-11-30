@@ -37,22 +37,20 @@ private struct ProminentGlass: ViewModifier {
     }
 }
 
-/// The decks under `parent` (`nil` for the top level); while `creating`, first a row to name a
-/// new one there.
+/// Every deck, one level (PRODUCT.md 4.3); while `creating`, first a row to name a new one.
 struct DeckRows: View {
-    /// One height for every row, so a row being named is as tall as one with a sub-deck count.
-    static let rowHeight: CGFloat = 40
+    /// One height for every row, so a row being named is as tall as the others.
+    static let rowHeight: CGFloat = 44
 
     let library: Library
-    let parent: String?
     @Binding var creating: Bool
 
     var body: some View {
         if creating {
-            NewDeckRow(library: library, parent: parent, creating: $creating)
+            NewDeckRow(library: library, creating: $creating)
                 .frame(minHeight: DeckRows.rowHeight)
         }
-        ForEach(library.children(of: parent), id: \.id) { deck in
+        ForEach(library.decks, id: \.id) { deck in
             DeckRow(library: library, deck: deck)
         }
     }
@@ -83,15 +81,7 @@ private struct DeckRow: View {
                     // The height on the label, not around the row: around it, a swiped row slid
                     // its name out of the capsule iOS 26 shrinks it into.
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(deck.name)
-                            let subDecks = library.children(of: deck.id).count
-                            if subDecks > 0 {
-                                Text(subDecks == 1 ? "1 deck" : "\(subDecks) decks")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        Text(deck.name)
                         Spacer()
                         let due = library.deckOutlooks[deck.id]?.readyCount ?? 0
                         if due > 0 {
@@ -117,7 +107,7 @@ private struct DeckRow: View {
     }
 }
 
-/// Rename, move and delete, for a deck's context menu and its page's title menu.
+/// Rename and delete, for a deck's context menu and its page's title menu.
 struct DeckActions: View {
     let library: Library
     let deck: Deck
@@ -131,25 +121,17 @@ struct DeckActions: View {
         } else {
             RenameButton()
         }
-        Menu("Move to", systemImage: "folder") {
-            if deck.parent != nil {
-                Button("Top level") { Task { await library.moveDeck(deck.id, under: nil) } }
-            }
-            ForEach(library.moveTargets(for: deck).filter { $0.id != deck.parent }, id: \.id) { target in
-                Button(library.path(of: target)) { Task { await library.moveDeck(deck.id, under: target.id) } }
-            }
-        }
         Button("Delete", systemImage: "trash", role: .destructive, action: delete)
     }
 }
 
 extension View {
-    /// Deleting a deck takes its sub-decks and cards with it, so it is confirmed first.
+    /// Deleting a deck takes its cards with it, so it is confirmed first.
     func deleteConfirmation(_ deck: Deck, isPresented: Binding<Bool>, delete: @escaping () -> Void) -> some View {
         confirmationDialog("Delete “\(deck.name)”?", isPresented: isPresented, titleVisibility: .visible) {
             Button("Delete deck and its cards", role: .destructive, action: delete)
         } message: {
-            Text("Its sub-decks and all their cards are deleted too.")
+            Text("All its cards are deleted too.")
         }
     }
 }
@@ -158,13 +140,12 @@ extension View {
 /// with no name typed, leaving cancels.
 private struct NewDeckRow: View {
     let library: Library
-    let parent: String?
     @Binding var creating: Bool
     @State private var name = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(parent == nil ? "Deck name" : "Sub-deck name", text: $name)
+        TextField("Deck name", text: $name)
             // Deck names are often German or English words that autocorrect would change.
             .autocorrectionDisabled()
             .submitLabel(.done)
@@ -180,7 +161,7 @@ private struct NewDeckRow: View {
         guard creating else { return }
         creating = false
         let typed = name
-        Task { await library.createDeck(typed, parent: parent) }
+        Task { await library.createDeck(typed) }
     }
 }
 

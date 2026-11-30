@@ -1,11 +1,15 @@
 // The Search tab: every card whose front or back contains what is typed, ignoring case and
-// accents; a result opens its deck. Also answers "do I have this word already?".
+// accents; a result opens its deck. Also answers "do I have this word already?". The field is
+// ready to type in as the tab opens, and its close button leaves the tab again.
 
 import SwiftUI
 
 struct SearchPage: View {
     let library: Library
+    /// Back to the tab search was opened from.
+    let close: () -> Void
     @State private var query = ""
+    @State private var searching = false
     @State private var cards: [Card] = []
 
     var body: some View {
@@ -28,12 +32,21 @@ struct SearchPage: View {
             }
         }
         .overlay {
-            if !query.isEmpty && results.isEmpty {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                ContentUnavailableView("Search Your Cards", systemImage: "magnifyingglass",
+                                       description: Text("Fronts and backs in every deck."))
+            } else if results.isEmpty {
                 ContentUnavailableView.search(text: query)
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Words and phrases")
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .searchable(text: $query, isPresented: $searching, prompt: "Words and phrases")
+        .onAppear { searching = true }
+        .onChange(of: searching) { _, now in
+            if !now { close() }
+        }
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .task { await load() }

@@ -105,7 +105,10 @@ simple and free on every platform. _(from chat)_
 
 ### 4.3 Organising decks
 
-- **MUST**: As a learner, I want nested decks with real back navigation, so that I can group subjects. _(from chat)_
+- **MUST**: As a learner, I want one level of decks, no decks inside decks, so that every deck is one tap from the start. _(from chat)_
+  - Done when: the iPhone lists every deck on one page and offers no sub-decks; sub-decks made
+    before become decks of their own with all their cards. (The core still stores a parent, so
+    collections from before keep syncing.)
 
 ### 4.4 Sync and devices
 

@@ -68,7 +68,7 @@ final class Library {
     private(set) var outlook: Outlook?
     /// Every deck, sorted by name; the tree is in each deck's `parent`.
     private(set) var decks: [Deck] = []
-    /// Per deck id, sub-decks included.
+    /// Per deck id.
     private(set) var deckOutlooks: [String: Outlook] = [:]
     /// Cards Recently Deleted offers.
     private(set) var deletedCount = 0
@@ -115,12 +115,19 @@ final class Library {
                 }
             }
         }
+        // Decks are one level here (PRODUCT.md 4.3): sub-decks from before, or from another
+        // device, become decks of their own, cards and all.
+        _ = await run { collection in
+            for deck in try collection.decks() where deck.parent != nil {
+                try collection.moveDeck(id: deck.id, parent: nil, now: .current)
+            }
+        }
         await refresh()
     }
 
-    /// Two years back, for a year compared with the one before, and a month ahead.
+    /// A year back and a month ahead.
     func progress() async -> Progress? {
-        await run { try $0.progress(now: .current, pastDays: 730, comingDays: 31) }
+        await run { try $0.progress(now: .current, pastDays: 366, comingDays: 31) }
     }
 
     func refresh() async {
@@ -156,10 +163,6 @@ final class Library {
         }
     }
 
-    func children(of parent: String?) -> [Deck] {
-        decks.filter { $0.parent == parent }
-    }
-
     func deck(_ id: String) -> Deck? {
         decks.first { $0.id == id }
     }
@@ -169,28 +172,12 @@ final class Library {
         DeckChoice.path(of: deck, in: decks)
     }
 
-    /// Decks that `deck` may move under: every deck but itself and its own sub-decks.
-    func moveTargets(for deck: Deck) -> [Deck] {
-        var inside: Set<String> = [deck.id]
-        var grew = true
-        while grew {
-            grew = false
-            for candidate in decks where !inside.contains(candidate.id) {
-                if let parent = candidate.parent, inside.contains(parent) {
-                    inside.insert(candidate.id)
-                    grew = true
-                }
-            }
-        }
-        return decks.filter { !inside.contains($0.id) }.sorted { path(of: $0) < path(of: $1) }
-    }
-
     /// `nil` when the name was empty or the core refused.
     @discardableResult
-    func createDeck(_ name: String, parent: String?) async -> String? {
+    func createDeck(_ name: String) async -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return nil }
-        let id = await run { try $0.createDeck(name: name, parent: parent, now: .current) }
+        let id = await run { try $0.createDeck(name: name, parent: nil, now: .current) }
         await refresh()
         return id
     }
@@ -199,11 +186,6 @@ final class Library {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         _ = await run { try $0.renameDeck(id: id, name: name, now: .current) }
-        await refresh()
-    }
-
-    func moveDeck(_ id: String, under parent: String?) async {
-        _ = await run { try $0.moveDeck(id: id, parent: parent, now: .current) }
         await refresh()
     }
 

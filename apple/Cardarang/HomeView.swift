@@ -1,4 +1,4 @@
-// The Decks tab: the top-level decks under a large title, as Photos' library; the study button
+// The Decks tab: the top-level decks under a title as Photos' library has it; the study button
 // for all of them and + for a new deck beside the title (PRODUCT.md, principle 1).
 
 import SwiftUI
@@ -15,7 +15,7 @@ struct HomeView: View {
             }
             if creating || !library.decks.isEmpty {
                 Section {
-                    DeckRows(library: library, parent: nil, creating: $creating)
+                    DeckRows(library: library, creating: $creating)
                 }
             }
         }
@@ -28,6 +28,8 @@ struct HomeView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Decks")
         .modifier(Subtitle(text: subtitle))
+        // Large, yet in the row of the buttons, as Photos: no line of its own.
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 StudyButton(outlook: library.outlook) {

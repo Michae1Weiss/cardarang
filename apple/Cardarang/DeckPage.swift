@@ -1,6 +1,5 @@
-// A deck: its sub-decks, then all of its cards as one long page, each edited in place
-// (PRODUCT.md 4.2), and always one empty card at the end for the next. The study button in the
-// navigation bar studies the deck with its sub-decks.
+// A deck: all of its cards as one long page, each edited in place (PRODUCT.md 4.2), and always
+// one empty card at the end for the next. The study button in the navigation bar studies it.
 
 import PhotosUI
 import SwiftUI
@@ -13,7 +12,6 @@ struct DeckPage: View {
     /// The deck's cards, then exactly one empty slot.
     @State private var slots: [CardSlot] = []
     @State private var title = ""
-    @State private var creatingDeck = false
     @State private var confirmingDelete = false
     /// The card deleted last, while Undo is offered for it.
     @State private var deleted: Deleted?
@@ -36,12 +34,6 @@ struct DeckPage: View {
     var body: some View {
         ScrollViewReader { scroller in
             List {
-                if creatingDeck || !library.children(of: deckID).isEmpty {
-                    Section("Decks") {
-                        DeckRows(library: library, parent: deckID, creating: $creatingDeck)
-                    }
-                }
-
                 Section {
                     ForEach(slots) { slot in
                         CardEditor(slot: slot, focus: $focus)
@@ -90,7 +82,7 @@ struct DeckPage: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     // While writing, the same place ends it, as in Notes.
-                    if focus != nil || creatingDeck {
+                    if focus != nil {
                         Button("Done", systemImage: "checkmark") {
                             focus = nil
                             endEditing()
@@ -127,7 +119,6 @@ struct DeckPage: View {
         .toolbarRole(.editor)
         .toolbarTitleMenu {
             if let deck = library.deck(deckID) {
-                Button("New sub-deck", systemImage: "plus.rectangle.on.rectangle") { creatingDeck = true }
                 DeckActions(library: library, deck: deck, rename: nil, delete: { confirmingDelete = true })
             }
         }
@@ -150,7 +141,7 @@ struct DeckPage: View {
                 }
             }
         } message: {
-            Text("Its sub-decks and all their cards are deleted too.")
+            Text("All its cards are deleted too.")
         }
         .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: .any(of: [.images, .videos]))
         .onChange(of: photo) { _, item in

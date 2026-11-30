@@ -25,7 +25,7 @@ final class StudySession {
     }
 
     private let library: Library
-    /// The deck studied with its sub-decks; `nil` for every deck.
+    /// The deck studied; `nil` for every deck.
     private let scope: String?
     private(set) var history: [Answered] = []
     /// The index in `history` of the card shown again; `nil` shows `live`.

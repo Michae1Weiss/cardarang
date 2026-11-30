@@ -42,6 +42,8 @@ struct CardarangApp: App {
     @State private var path: [Route] = Debug.openStudy ? [.study(nil)] : []
     @State private var progressPath: [Route] = Debug.openTrash ? [.trash] : Debug.openProgress.map { [$0] } ?? []
     @State private var searchPath: [Route] = []
+    /// The tab to return to when search is closed.
+    @State private var lastTab: AppTab = .decks
     @State private var capture = CaptureRequest.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -66,12 +68,18 @@ struct CardarangApp: App {
                 }
                 Tab(value: AppTab.search, role: .search) {
                     NavigationStack(path: $searchPath) {
-                        SearchPage(library: library)
+                        SearchPage(library: library) {
+                            searchPath = []
+                            tab = lastTab
+                        }
                             .navigationDestination(for: Route.self) {
                                 RouteDestination(route: $0, library: library, path: $searchPath)
                             }
                     }
                 }
+            }
+            .onChange(of: tab) { _, now in
+                if now != .search { lastTab = now }
             }
             .environment(library)
             .sheet(isPresented: $capture.pending) {
