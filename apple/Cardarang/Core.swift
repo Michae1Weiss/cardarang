@@ -72,8 +72,9 @@ final class Library {
     private(set) var deckOutlooks: [String: Outlook] = [:]
     /// Cards Recently Deleted offers.
     private(set) var deletedCount = 0
-    /// Every card in every deck, drafts included.
-    private(set) var cardCount = 0
+    /// Cards per deck id, drafts included: the number on a deck's row, as Reminders counts a
+    /// list's items.
+    private(set) var deckCardCounts: [String: Int] = [:]
     /// A message for the screen, set by the last call that failed.
     private(set) var failure: String?
     /// Media never change, so each is looked up once.
@@ -136,7 +137,7 @@ final class Library {
             var decks: [Deck]
             var outlooks: [String: Outlook]
             var deleted: Int
-            var cards: Int
+            var cards: [String: Int]
         }
         let overview = await run { collection in
             let now = Now.current
@@ -146,20 +147,22 @@ final class Library {
             }
             let decks = try collection.decks()
             var outlooks: [String: Outlook] = [:]
+            var cards: [String: Int] = [:]
             for deck in decks {
                 outlooks[deck.id] = try outlook(deck.id)
+                cards[deck.id] = Int(try collection.cardCount(scope: deck.id))
             }
             let since = now.ms - Int64(TrashPage.days) * 86_400_000
             return Overview(total: try outlook(nil), decks: decks, outlooks: outlooks,
                             deleted: try collection.deletedCards(sinceMs: since).count,
-                            cards: Int(try collection.cardCount(scope: nil)))
+                            cards: cards)
         }
         if let overview {
             outlook = overview.total
             decks = overview.decks
             deckOutlooks = overview.outlooks
             deletedCount = overview.deleted
-            cardCount = overview.cards
+            deckCardCounts = overview.cards
         }
     }
 

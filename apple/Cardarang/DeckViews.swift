@@ -26,6 +26,24 @@ struct StudyButton: View {
     }
 }
 
+/// How many of a deck's cards are ready, on its row: the study button's play sign and number in
+/// white on the tint.
+private struct ReadyPill: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
+            Text("\(count)").font(.subheadline.weight(.semibold)).monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(Color.accentColor, in: .capsule)
+        .accessibilityLabel(count == 1 ? "1 to study" : "\(count) to study")
+    }
+}
+
 /// Liquid Glass from iOS 26, the filled style before it.
 struct ProminentGlass: ViewModifier {
     func body(content: Content) -> some View {
@@ -77,10 +95,16 @@ private struct DeckRow: View {
                     HStack {
                         Text(deck.name)
                         Spacer()
-                        let due = library.deckOutlooks[deck.id]?.readyCount ?? 0
-                        if due > 0 {
-                            Text("\(due)").monospacedDigit().foregroundStyle(.secondary)
+                        // Ready now, as a small copy of the study button, so it reads as "to
+                        // study"; then how many cards, as Reminders counts a list.
+                        let ready = library.deckOutlooks[deck.id]?.readyCount ?? 0
+                        if ready > 0 {
+                            ReadyPill(count: ready)
                         }
+                        Text("\(library.deckCardCounts[deck.id] ?? 0)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("\(library.deckCardCounts[deck.id] ?? 0) cards")
                     }
                 }
             }
