@@ -75,7 +75,7 @@ private struct DeckRow: View {
             } else {
                 NavigationLink(value: Route.deck(deck.id)) {
                     // How many cards in words under the name; on the right only what is
-                    // ready, in the tint, so the one number there always means "to study".
+                    // ready, in a pill of the tint, so the one number there means "to study".
                     let cards = library.deckCardCounts[deck.id] ?? 0
                     let ready = library.deckOutlooks[deck.id]?.readyCount ?? 0
                     HStack {
@@ -87,10 +87,14 @@ private struct DeckRow: View {
                         }
                         Spacer()
                         if ready > 0 {
+                            // White on the tint in a pill, round for one digit, as a badge.
                             Text("\(ready)")
+                                .font(.subheadline.weight(.semibold))
                                 .monospacedDigit()
-                                .fontWeight(.medium)
-                                .foregroundStyle(.tint)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 26, minHeight: 26)
+                                .background(Color.accentColor, in: .capsule)
                                 .accessibilityLabel(ready == 1 ? "1 to study" : "\(ready) to study")
                         }
                     }
