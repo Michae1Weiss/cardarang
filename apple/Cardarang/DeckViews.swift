@@ -27,7 +27,7 @@ struct StudyButton: View {
 }
 
 /// Liquid Glass from iOS 26, the filled style before it.
-private struct ProminentGlass: ViewModifier {
+struct ProminentGlass: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.buttonStyle(.glassProminent)

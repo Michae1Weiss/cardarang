@@ -1,5 +1,8 @@
-// The Decks tab: every deck under a title as Photos' library has it, with search and + beside it.
-// Studying every deck is the tab bar's corner button (CardarangApp).
+// Home, laid out as Reminders: every deck under a title in the bar's row, search and Progress
+// grouped at the top with + beside them, and the main action, studying every deck, as the blue
+// button in the bottom corner with how many cards it would show (PRODUCT.md, principle 1).
+// Searching shows matching cards in place of the decks, its field on the keyboard, the bar's
+// buttons hidden meanwhile.
 
 import SwiftUI
 
@@ -7,62 +10,133 @@ struct HomeView: View {
     let library: Library
     @Binding var path: [Route]
     @State private var creating = false
+    @State private var query = ""
+    @State private var searching = false
+    /// Every card, loaded when a search starts.
+    @State private var cards: [Card] = []
 
     var body: some View {
+        let typed = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        let results = SearchResults.matches(query, in: cards)
         List {
             if let failure = library.failure {
                 Text(failure).foregroundStyle(.red)
             }
-            if creating || !library.decks.isEmpty {
+            if typed {
+                SearchResults(library: library, results: results)
+            } else if creating || !library.decks.isEmpty {
                 Section {
                     DeckRows(library: library, creating: $creating)
                 }
             }
         }
         .overlay {
-            if library.decks.isEmpty && !creating && library.outlook != nil {
-                ContentUnavailableView("No decks", systemImage: "rectangle.stack",
+            if typed && results.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else if !typed && library.decks.isEmpty && !creating && library.outlook != nil {
+                ContentUnavailableView("No Decks", systemImage: "rectangle.stack",
                                        description: Text("Create a deck with +."))
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        // Grey with or without rows; a list without any is white.
+        .scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle("Decks")
-        .modifier(Subtitle(text: subtitle))
-        // Large, yet in the row of the buttons, as Photos: no line of its own.
+        // Large, yet in the row of the buttons, as Photos and Reminders: no line of its own.
         .toolbarTitleDisplayMode(.inlineLarge)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Search", systemImage: "magnifyingglass") { path.append(.search) }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                // While a deck is named, the same place ends it, as in Notes.
-                if creating {
-                    Button("Done", systemImage: "checkmark") { endEditing() }
-                } else {
-                    Button("New deck", systemImage: "plus") { creating = true }
+        .safeAreaInset(edge: .bottom) {
+            if searching {
+                SearchBar(query: $query) {
+                    withAnimation(.snappy) {
+                        searching = false
+                        query = ""
+                    }
                 }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+        }
+        .toolbar(searching ? .hidden : .automatic, for: .navigationBar)
+        .toolbar {
+            HomeToolbar(library: library, path: $path, creating: $creating, searching: searching) {
+                withAnimation(.snappy) { searching = true }
+            }
+        }
+        .onChange(of: searching) { _, now in
+            if now { Task { await loadCards() } }
         }
         .onAppear { Task { await library.refresh() } }
     }
 
-    /// Small under the title, as Photos' count: all cards, and how many are ready now.
-    private var subtitle: String {
-        let cards = library.cardCount == 1 ? "1 card" : "\(library.cardCount) cards"
-        guard let ready = library.outlook?.readyCount, ready > 0 else { return cards }
-        return "\(cards) · \(ready) to study"
+    private func loadCards() async {
+        let decks = library.decks.map(\.id)
+        if let all = await library.run({ collection in
+            try decks.flatMap { try collection.cardsInDeck(deck: $0) }
+        }) {
+            cards = all
+        }
     }
 }
 
-/// The navigation subtitle of iOS 26; nothing before it.
-struct Subtitle: ViewModifier {
-    let text: String
+private struct HomeToolbar: ToolbarContent {
+    let library: Library
+    @Binding var path: [Route]
+    @Binding var creating: Bool
+    let searching: Bool
+    let search: () -> Void
 
-    func body(content: Content) -> some View {
+    var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
-            content.navigationSubtitle(text)
+            // Search and Progress share a capsule, + has its own, as Reminders groups its bar.
+            ToolbarItem(placement: .topBarTrailing) { searchButton }
+            ToolbarItem(placement: .topBarTrailing) { progress }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { newDeck }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { study }
         } else {
-            content
+            ToolbarItem(placement: .primaryAction) { searchButton }
+            ToolbarItem(placement: .primaryAction) { progress }
+            ToolbarItem(placement: .primaryAction) { newDeck }
+            ToolbarItem(placement: .bottomBar) { study }
+        }
+    }
+
+    private var searchButton: some View {
+        Button("Search", systemImage: "magnifyingglass", action: search)
+    }
+
+    private var progress: some View {
+        Button("Progress", systemImage: "chart.bar.xaxis") { path.append(.progress) }
+    }
+
+    @ViewBuilder
+    private var newDeck: some View {
+        // While a deck is named, the same place ends it, as in Notes.
+        if creating {
+            Button("Done", systemImage: "checkmark") { endEditing() }
+        } else {
+            Button("New Deck", systemImage: "plus") { creating = true }
+        }
+    }
+
+    /// In the tint, with how many cards a session would show; absent when there are none.
+    @ViewBuilder
+    private var study: some View {
+        let count = library.outlook?.readyCount ?? 0
+        if count > 0 && !searching && !creating {
+            Button {
+                path.append(.study(nil))
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill")
+                    Text("\(count)").monospacedDigit()
+                }
+                .font(.title3.weight(.semibold))
+                .padding(.horizontal, 6)
+            }
+            .modifier(ProminentGlass())
+            .accessibilityLabel(count == 1 ? "Study 1 card" : "Study \(count) cards")
         }
     }
 }

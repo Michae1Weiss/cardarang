@@ -1,0 +1,107 @@
+// The bars that sit on the keyboard, as Reminders and Notes draw them on iOS 26: Liquid Glass
+// capsules and circles with a gap to the keys, never a strip across the screen. Search on home
+// and formatting on a deck page.
+
+import SwiftUI
+
+/// Search on home: the field and a close button, above the keyboard.
+struct SearchBar: View {
+    @Binding var query: String
+    let close: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search Cards", text: $query)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    // Fronts and backs mix German and English.
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !query.isEmpty {
+                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.body)
+            .padding(.horizontal, 16)
+            .frame(height: KeyboardBar.height)
+            .glassCapsule()
+
+            Button("Close Search", systemImage: "xmark", action: close)
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(.primary)
+                .frame(width: KeyboardBar.height, height: KeyboardBar.height)
+                .glassCapsule()
+        }
+        .buttonStyle(.plain)
+        .modifier(KeyboardBar())
+        .onAppear { focused = true }
+    }
+}
+
+/// Bold, italic, underline, photo and file for the side being written.
+struct FormatBar: View {
+    let format: (Formatting) -> Void
+    let addPhoto: () -> Void
+    let addFile: () -> Void
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 0) {
+                ForEach(Formatting.allCases, id: \.self) { style in
+                    icon(style.title, style.systemImage) { format(style) }
+                        .keyboardShortcut(style.key, modifiers: .command)
+                }
+            }
+            .padding(.horizontal, 6)
+            .glassCapsule()
+            Spacer()
+            HStack(spacing: 0) {
+                icon("Add Photo", "photo", action: addPhoto)
+                icon("Add File", "paperclip", action: addFile)
+            }
+            .padding(.horizontal, 6)
+            .glassCapsule()
+        }
+        .buttonStyle(.plain)
+        .modifier(KeyboardBar())
+    }
+
+    private func icon(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .font(.title3.weight(.medium))
+            .foregroundStyle(.primary)
+            .frame(width: 50, height: KeyboardBar.height)
+            .contentShape(.rect)
+    }
+}
+
+/// Where a bar sits: inset from the screen's sides and clear of the keys, as Reminders' search.
+struct KeyboardBar: ViewModifier {
+    static let height: CGFloat = 46
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+    }
+}
+
+extension View {
+    /// Liquid Glass from iOS 26, a material capsule before it.
+    @ViewBuilder
+    func glassCapsule() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            background(.regularMaterial, in: .capsule)
+        }
+    }
+}

@@ -21,19 +21,18 @@ enum Debug {
     static let openStudy = environment["CARDARANG_OPEN"] == "study"
     /// `CARDARANG_OPEN=capture` starts with the capture sheet.
     static let openCapture = environment["CARDARANG_OPEN"] == "capture"
-    /// `CARDARANG_OPEN=trash` starts on Recently Deleted.
-    static let openTrash = environment["CARDARANG_OPEN"] == "trash"
-    /// `CARDARANG_OPEN=progress` starts on the Progress tab; `progress:studied`, `progress:coming`
-    /// and `progress:remembered` on a measure's page.
-    static let openProgress: Route? = {
+    /// `CARDARANG_OPEN=trash` starts on Recently Deleted; `progress` on Progress;
+    /// `progress:studied`, `progress:coming` and `progress:remembered` on a measure's page.
+    static let openPath: [Route] = {
         switch environment["CARDARANG_OPEN"] {
-        case "progress:studied": .measure(.studied)
-        case "progress:coming": .measure(.comingUp)
-        case "progress:remembered": .measure(.remembered)
-        default: nil
+        case "trash": [.progress, .trash]
+        case "progress": [.progress]
+        case "progress:studied": [.progress, .measure(.studied)]
+        case "progress:coming": [.progress, .measure(.comingUp)]
+        case "progress:remembered": [.progress, .measure(.remembered)]
+        default: []
         }
     }()
-    static let openProgressTab = environment["CARDARANG_OPEN"]?.hasPrefix("progress") == true
     /// `CARDARANG_OPEN=deck:<name>` starts on that deck's page.
     static let openDeck = environment["CARDARANG_OPEN"].flatMap { open in
         open.hasPrefix("deck:") ? String(open.dropFirst(5)) : nil

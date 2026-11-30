@@ -50,8 +50,6 @@ struct StudyView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
-        // A session has the whole screen; the tabs come back with the page it was started from.
-        .toolbar(.hidden, for: .tabBar)
         // The back button and the edge swipe stay; the back swipe iOS 26 starts anywhere on the
         // screen would take a swipe right away from grading.
         .background(ContentSwipeBackBlocker())

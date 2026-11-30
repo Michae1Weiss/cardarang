@@ -122,33 +122,23 @@ struct DeckPage: View {
                 }
             }
         }
-        .toolbar {
-            // The system's bar on the keyboard: Liquid Glass buttons that move with the keys.
-            ToolbarItemGroup(placement: .keyboard) {
-                ForEach(Formatting.allCases, id: \.self) { style in
-                    Button(style.title, systemImage: style.systemImage) { format(style) }
-                        .keyboardShortcut(style.key, modifiers: .command)
-                }
-                Spacer()
-                Button("Add Photo", systemImage: "photo") {
-                    mediaTarget = focus
-                    pickingPhoto = true
-                }
-                Button("Add File", systemImage: "paperclip") {
-                    mediaTarget = focus
-                    pickingFile = true
-                }
-            }
-        }
         // Below the list, not over it: over it, taps went to the card underneath.
         .safeAreaInset(edge: .bottom) {
-            if let deleted, focus == nil {
+            if focus != nil {
+                // Ours, not the keyboard toolbar: that one sits on the keys with no gap.
+                FormatBar(format: format, addPhoto: {
+                    mediaTarget = focus
+                    pickingPhoto = true
+                }, addFile: {
+                    mediaTarget = focus
+                    pickingFile = true
+                })
+            } else if let deleted {
                 UndoBanner(text: "Card deleted") { restore(deleted) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: deleted?.id)
-        .toolbar(.hidden, for: .tabBar)
         .navigationTitle($title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
