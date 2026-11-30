@@ -4,9 +4,8 @@
 
 import SwiftUI
 
-/// Search on home: the field and a close button, above the keyboard. Home owns the focus: the
-/// field takes it when search starts, not each time home shows again, or the bar rose with the
-/// keyboard under a finger reaching for close after coming back from a result.
+/// Search on home: the field and a close button, above the keyboard. Home owns the focus: it
+/// gives it when search starts and again when home shows with a search still open.
 struct SearchBar: View {
     @Binding var query: String
     let focused: FocusState<Bool>.Binding

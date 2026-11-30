@@ -78,7 +78,16 @@ struct HomeView: View {
         .onChange(of: searching) { _, now in
             if now { Task { await loadCards() } }
         }
-        .onAppear { Task { await library.refresh() } }
+        .onAppear {
+            Task { await library.refresh() }
+            // Back from a result into a search still open: the keyboard again, as in Photos.
+            if searching {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    searchFocused = true
+                }
+            }
+        }
     }
 
     private func loadCards() async {
