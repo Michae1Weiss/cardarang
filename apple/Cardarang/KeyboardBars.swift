@@ -4,18 +4,20 @@
 
 import SwiftUI
 
-/// Search on home: the field and a close button, above the keyboard.
+/// Search on home: the field and a close button, above the keyboard. Home owns the focus: the
+/// field takes it when search starts, not each time home shows again, or the bar rose with the
+/// keyboard under a finger reaching for close after coming back from a result.
 struct SearchBar: View {
     @Binding var query: String
+    let focused: FocusState<Bool>.Binding
     let close: () -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search Cards", text: $query)
-                    .focused($focused)
+                    .focused(focused)
                     .submitLabel(.search)
                     // Fronts and backs mix German and English.
                     .autocorrectionDisabled()
@@ -40,7 +42,6 @@ struct SearchBar: View {
         }
         .buttonStyle(.plain)
         .modifier(KeyboardBar())
-        .onAppear { focused = true }
     }
 }
 

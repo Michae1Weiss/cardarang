@@ -7,11 +7,14 @@ import SwiftUI
 struct SearchResults: View {
     let library: Library
     let results: [Card]
+    /// Opens a result; home drops the keyboard first, or a link's first tap only did that.
+    let open: (Card) -> Void
 
     var body: some View {
         Section {
             ForEach(results, id: \.id) { card in
-                NavigationLink(value: Route.deck(card.deck, card: card.id)) {
+                Button { open(card) } label: {
+                    HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(MarkdownText.plain(card.front.text))
                             .font(.headline)
@@ -27,7 +30,14 @@ struct SearchResults: View {
                         }
                     }
                     .padding(.vertical, 2)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(.rect)
                 }
+                .tint(.primary)
             }
         } header: {
             if !results.isEmpty {

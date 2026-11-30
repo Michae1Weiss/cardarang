@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var creating = false
     @State private var query = ""
     @State private var searching = false
+    @FocusState private var searchFocused: Bool
     /// Every card, loaded when a search starts.
     @State private var cards: [Card] = []
 
@@ -23,7 +24,10 @@ struct HomeView: View {
                 Text(failure).foregroundStyle(.red)
             }
             if typed {
-                SearchResults(library: library, results: results)
+                SearchResults(library: library, results: results) { card in
+                    searchFocused = false
+                    path.append(.deck(card.deck, card: card.id))
+                }
             } else if creating || !library.decks.isEmpty {
                 Section {
                     DeckRows(library: library, creating: $creating)
@@ -47,7 +51,8 @@ struct HomeView: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .safeAreaInset(edge: .bottom) {
             if searching {
-                SearchBar(query: $query) {
+                SearchBar(query: $query, focused: $searchFocused) {
+                    searchFocused = false
                     withAnimation(.snappy) {
                         searching = false
                         query = ""
@@ -60,6 +65,11 @@ struct HomeView: View {
         .toolbar {
             HomeToolbar(library: library, path: $path, creating: $creating, searching: searching) {
                 withAnimation(.snappy) { searching = true }
+                Task {
+                    // Once the bar is there to take it.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    searchFocused = true
+                }
             }
         }
         .onChange(of: searching) { _, now in
