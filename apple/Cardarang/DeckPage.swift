@@ -81,8 +81,11 @@ struct DeckPage: View {
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    if focus == nil && !creatingDeck {
-                        StudyButton(outlook: library.deckOutlooks[deckID]) { path.append(.study(deckID)) }
+                    // Kept while writing: the cards just added are ready to study.
+                    StudyButton(outlook: library.deckOutlooks[deckID]) {
+                        focus = nil
+                        endEditing()
+                        path.append(.study(deckID))
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {

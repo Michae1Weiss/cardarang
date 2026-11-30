@@ -1,5 +1,5 @@
-// The first screen: the top-level decks, the study button for all of them and + for a new deck
-// in the navigation bar (PRODUCT.md, principle 1), and Recently Deleted under the decks.
+// The Decks tab: the top-level decks under a large title, as Photos' library; the study button
+// for all of them and + for a new deck beside the title (PRODUCT.md, principle 1).
 
 import SwiftUI
 
@@ -14,19 +14,8 @@ struct HomeView: View {
                 Text(failure).foregroundStyle(.red)
             }
             if creating || !library.decks.isEmpty {
-                Section("Decks") {
+                Section {
                     DeckRows(library: library, parent: nil, creating: $creating)
-                    // The last row of the list, as in Notes, and only while it has cards.
-                    if library.deletedCount > 0 {
-                        NavigationLink(value: Route.trash) {
-                            HStack {
-                                Label("Recently Deleted", systemImage: "trash")
-                                Spacer()
-                                Text("\(library.deletedCount)").monospacedDigit().foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(minHeight: DeckRows.rowHeight)
-                    }
                 }
             }
         }
@@ -37,11 +26,13 @@ struct HomeView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Cardarang")
+        .navigationTitle("Decks")
+        .modifier(Subtitle(text: subtitle))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                if !creating {
-                    StudyButton(outlook: library.outlook) { path.append(.study(nil)) }
+                StudyButton(outlook: library.outlook) {
+                    endEditing()
+                    path.append(.study(nil))
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -54,5 +45,25 @@ struct HomeView: View {
             }
         }
         .onAppear { Task { await library.refresh() } }
+    }
+
+    /// Small under the title, as Photos' count: all cards, and how many are ready now.
+    private var subtitle: String {
+        let cards = library.cardCount == 1 ? "1 card" : "\(library.cardCount) cards"
+        guard let ready = library.outlook?.readyCount, ready > 0 else { return cards }
+        return "\(cards) · \(ready) to study"
+    }
+}
+
+/// The navigation subtitle of iOS 26; nothing before it.
+struct Subtitle: ViewModifier {
+    let text: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.navigationSubtitle(text)
+        } else {
+            content
+        }
     }
 }

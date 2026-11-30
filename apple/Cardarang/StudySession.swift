@@ -32,6 +32,8 @@ final class StudySession {
     private(set) var position: Int?
     /// The core's next card; `nil` when nothing is left for now.
     private(set) var live: Card?
+    /// Cards a session would still show, the current one included, as of the last answer.
+    private(set) var ready = 0
     /// What follows the shown card, drawn underneath it.
     private(set) var underneath: Face?
 
@@ -52,11 +54,26 @@ final class StudySession {
 
     var canGoBack: Bool { (position ?? history.count) > 0 }
 
+    /// The shown card's place in the session and the session's length so far; the length grows
+    /// when a forgotten card comes back.
+    var progress: (index: Int, total: Int)? {
+        guard face != nil else { return nil }
+        return ((position ?? history.count) + 1, history.count + ready)
+    }
+
+    private func countReady() async {
+        let scope = scope
+        if let counts = await library.run({ try $0.readyCounts(scope: scope, now: .current) }) {
+            ready = Int(counts.due + counts.new)
+        }
+    }
+
     func start() async {
         let scope = scope
         if let next = await library.run({ try $0.nextCard(scope: scope, now: .current) }) {
             live = next
         }
+        await countReady()
         await findUnderneath()
     }
 
@@ -76,6 +93,7 @@ final class StudySession {
                 live = stored
             }
             self.position = position + 1 < history.count ? position + 1 : nil
+            await countReady()
             await findUnderneath()
         } else if let card = live {
             let scope = scope
@@ -86,6 +104,7 @@ final class StudySession {
             guard let (slot, next) = stored else { return }
             history.append(Answered(card: card, slot: slot, answer: answer))
             live = next
+            await countReady()
             await findUnderneath()
         }
     }

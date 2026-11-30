@@ -66,6 +66,8 @@ final class CardSlot: Identifiable {
                 return try collection.card(id: id)
             }) {
                 self.card = stored
+                // A back written or removed changes what is ready to study.
+                await library.refresh()
             }
         } else if hasFront {
             let deck = deck
@@ -73,6 +75,7 @@ final class CardSlot: Identifiable {
                 let id = try collection.addCard(deck: deck, front: frontSide, back: backSide, now: .current)
                 return try collection.card(id: id)
             }
+            await library.refresh()
         }
     }
 }
