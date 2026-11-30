@@ -85,6 +85,7 @@ simple and free on every platform. _(from chat)_
   - Done when: a card with only a front (a *draft*) is saved from the lock screen or the
     share sheet without opening a deck; drafts never come up in a study session until they
     have a back.
+  - A draft lands in the last deck used; the capture form has a deck picker to change it. _(from chat)_
 - **MUST**: As a learner at my desk, I want to open a deck as one scrollable page of whole cards, so that I can fill in drafts, edit and review cards, and write many cards in a row.
   - Done when: every card shows its front and back in full and is edited in place, with no
     pop-up or detail view; drafts are easy to spot; at the bottom I can add empty cards
