@@ -100,8 +100,13 @@ private struct SideEditor: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
-        // The whole side, not only its text, takes the tap: the back is mostly empty space.
+        // The whole side, not only its text, takes the tap: the back is mostly empty space. A
+        // tap there, or on the text before it is edited, puts the cursor at the end, as a tap
+        // below the text does in Notes; a tap in the text being edited places it there.
         .contentShape(.rect)
-        .onTapGesture { focus.wrappedValue = field }
+        .onTapGesture {
+            selection = TextSelection(insertionPoint: text.endIndex)
+            focus.wrappedValue = field
+        }
     }
 }
