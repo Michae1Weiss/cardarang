@@ -119,7 +119,11 @@ struct DeckPage: View {
             Text("Its sub-decks and all their cards are deleted too.")
         }
         .task { await load() }
-        .onAppear { Task { await library.refresh() } }
+        .onAppear {
+            // Where the next captured draft lands (issue #5).
+            AppGroup.lastDeck = deckID
+            Task { await library.refresh() }
+        }
     }
 
     private var cardsHeader: String {

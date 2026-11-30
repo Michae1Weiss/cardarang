@@ -7,8 +7,6 @@ import Foundation
 import UIKit
 
 actor Core {
-    static let appGroup = "group.my.w84.Cardarang"
-
     private let path: String
     private var collection: CardCollection?
     /// While set, every `run` closes the collection again before it returns.
@@ -41,13 +39,7 @@ actor Core {
         if let path = Debug.dataPath {
             return path
         }
-        guard
-            let container = FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: appGroup)
-        else { return nil }
-        let folder = container.appending(path: "Library/Application Support", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appending(path: "collection.sqlite").path(percentEncoded: false)
+        return AppGroup.collectionPath()
     }
 }
 
@@ -59,15 +51,6 @@ struct Outlook: Sendable {
     var readyCount: Int { Int(ready.due + ready.new) }
     /// Cards due later today that a session cannot show yet.
     var laterToday: Int { max(0, Int(today.due + today.new) - readyCount) }
-}
-
-extension Now {
-    static var current: Now {
-        let date = Date()
-        return Now(
-            ms: Int64((date.timeIntervalSince1970 * 1000).rounded()),
-            utcOffsetSecs: Int32(TimeZone.current.secondsFromGMT(for: date)))
-    }
 }
 
 @MainActor
@@ -164,13 +147,7 @@ final class Library {
 
     /// The deck's name after its parents' names, as in "German / Everyday".
     func path(of deck: Deck) -> String {
-        var names = [deck.name]
-        var parent = deck.parent.flatMap(self.deck)
-        while let next = parent, names.count < decks.count {
-            names.insert(next.name, at: 0)
-            parent = next.parent.flatMap(self.deck)
-        }
-        return names.joined(separator: " / ")
+        DeckChoice.path(of: deck, in: decks)
     }
 
     /// Decks that `deck` may move under: every deck but itself and its own sub-decks.
@@ -209,6 +186,19 @@ final class Library {
     func moveDeck(_ id: String, under parent: String?) async {
         _ = await run { try $0.moveDeck(id: id, parent: parent, now: .current) }
         await refresh()
+    }
+
+    /// Saves a captured front as a draft in `deck`, which becomes the last deck used.
+    func addDraft(_ front: String, in deck: String?) async -> Bool {
+        guard let deck = deck ?? DeckChoice.preferred(in: DeckChoice.all(decks)) else { return false }
+        let added = await run { collection in
+            try collection.addCard(deck: deck, front: Side(text: front, media: []),
+                                   back: Side(text: "", media: []), now: .current)
+        }
+        guard added != nil else { return false }
+        AppGroup.lastDeck = deck
+        await refresh()
+        return true
     }
 
     func deleteDeck(_ id: String) async {

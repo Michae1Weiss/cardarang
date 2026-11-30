@@ -13,7 +13,7 @@ struct TrashPage: View {
     @State private var editMode: EditMode = .inactive
 
     /// How far back the page reaches; older deletions are kept but not offered.
-    static let days = 30
+    nonisolated static let days = 30
 
     var body: some View {
         List(selection: $selection) {

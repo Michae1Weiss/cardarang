@@ -4,3 +4,6 @@
 /apple/build
 /apple/Local.xcconfig
 /apple/Cardarang/Cardarang.entitlements
+/apple/CardarangShare/Info.plist
+/apple/CardarangShare/CardarangShare.entitlements
+/apple/CardarangControls/Info.plist

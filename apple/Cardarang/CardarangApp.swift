@@ -14,6 +14,7 @@ enum Route: Hashable {
 struct CardarangApp: App {
     @State private var library = Library()
     @State private var path: [Route] = Debug.openStudy ? [.study(nil)] : Debug.openTrash ? [.trash] : []
+    @State private var capture = CaptureRequest.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -31,8 +32,17 @@ struct CardarangApp: App {
                         }
                     }
             }
+            .sheet(isPresented: $capture.pending) {
+                CaptureForm(decks: DeckChoice.all(library.decks), save: { front, deck in
+                    let saved = await library.addDraft(front, in: deck)
+                    if saved { capture.pending = false }
+                    return saved
+                }, cancel: { capture.pending = false })
+                .presentationDetents([.medium, .large])
+            }
             .task {
                 await library.start()
+                if Debug.openCapture { capture.pending = true }
                 if let name = Debug.openDeck, let deck = library.decks.first(where: { $0.name == name }) {
                     path = [.deck(deck.id)]
                 }

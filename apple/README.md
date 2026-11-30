@@ -51,6 +51,20 @@ xcrun devicectl device install app --device UDID build/Build/Products/Debug-ipho
 
 Or open `Cardarang.xcodeproj` in Xcode and press Run.
 
+## Targets
+
+| Target | What |
+|---|---|
+| `Cardarang` | the app (`Cardarang/`) |
+| `CardarangShare` | the share extension: shared text becomes a draft's front (`CardarangShare/`) |
+| `CardarangControls` | the "New Draft" control for the lock screen and Control Center, which opens the app's capture sheet (`CardarangControls/`) |
+
+`Shared/` holds what the app and the extensions share: the App Group, the last deck used (App
+Group `UserDefaults`, key `lastDeck`), the capture form and the "New Draft" intent. "Add Draft"
+(`Cardarang/DraftIntents.swift`) asks for a front in Shortcuts, Siri or on the Action button and
+saves it without opening the app. A new extension's bundle ID needs Xcode signed in once to
+create its profile.
+
 ## App icon
 
 `tools/draw-icon.swift` draws it; after changing the drawing:
@@ -62,7 +76,7 @@ swift tools/draw-icon.swift Cardarang/Assets.xcassets/AppIcon.appiconset/icon.pn
 ## Data
 
 The collection is `Library/Application Support/collection.sqlite` in the App Group container
-`group.my.w84.Cardarang`, shared with the extensions to come. In the simulator:
+`group.my.w84.Cardarang`, shared with the extensions. In the simulator:
 
 ```sh
 xcrun simctl get_app_container booted my.w84.Cardarang groups
@@ -79,6 +93,7 @@ simulator with a `SIMCTL_CHILD_` prefix and to the iPhone with `--environment-va
 | `CARDARANG_SEED=replace` | deletes every deck, then seeds the sample decks |
 | `CARDARANG_DATA=<path>` | opens that collection instead of the App Group's |
 | `CARDARANG_OPEN=study` | starts in a session |
+| `CARDARANG_OPEN=capture` | starts with the capture sheet |
 | `CARDARANG_OPEN=trash` | starts on Recently Deleted |
 | `CARDARANG_OPEN=deck:<name>` | starts on that deck's page |
 | `CARDARANG_REVEAL=1` | uncovers the first card |
