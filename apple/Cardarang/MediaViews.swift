@@ -14,17 +14,19 @@ typealias PlatformImage = NSImage
 
 struct MediaList: View {
     let ids: [String]
-    /// Offered in each medium's context menu while editing.
-    var remove: ((String) -> Void)? = nil
+    /// Widths given to pictures, in points, by media id.
+    var widths: [String: UInt32] = [:]
+    /// Only while editing: a picture is then selected with a tap, resized and cropped.
+    var edits: MediaEdits? = nil
 
     var body: some View {
         if !ids.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ids, id: \.self) { id in
-                    MediaView(id: id)
+                    MediaView(id: id, width: widths[id], edits: edits)
                         .contextMenu {
-                            if let remove {
-                                Button("Remove", systemImage: "trash", role: .destructive) { remove(id) }
+                            if let edits {
+                                Button("Remove", systemImage: "trash", role: .destructive) { edits.remove(id) }
                             }
                         }
                 }
@@ -36,6 +38,8 @@ struct MediaList: View {
 
 private struct MediaView: View {
     let id: String
+    let width: UInt32?
+    let edits: MediaEdits?
     @Environment(Library.self) private var library
     @State private var file: MediaFile?
 
@@ -43,7 +47,7 @@ private struct MediaView: View {
         Group {
             if let file {
                 switch file.media.kind {
-                case .image: PictureView(file: file)
+                case .image: PictureView(id: id, file: file, width: width, edits: edits)
                 case .audio: SoundButton(url: file.url)
                 case .video: VideoView(file: file)
                 }
@@ -60,30 +64,80 @@ private let pictureHeight: CGFloat = 240
 
 /// A picture as Notes and Messages show one: its own shape, never cut; at most its own size in
 /// points, so a small screenshot is not blown up; at most the width there is and
-/// `pictureHeight`, a tall one getting narrower rather than cropped. The corners round the
-/// picture itself: rounding a frame wider than the picture left its right corners square.
+/// `pictureHeight`, a tall one getting narrower rather than cropped. A width given to it on the
+/// card (ADR 0014) replaces its own size and the height limit. The corners round the picture
+/// itself: rounding a frame wider than the picture left its right corners square.
 private struct PictureView: View {
+    let id: String
     let file: MediaFile
+    let width: UInt32?
+    let edits: MediaEdits?
     @State private var image: PlatformImage?
     @State private var available: CGFloat = 0
+    /// While a corner is dragged: the width it makes.
+    @State private var resizing: CGFloat?
+    /// While cropping: the part kept, in fractions of the picture.
+    @State private var cropping: CGRect?
+
+    private var selected: Bool { edits?.selected == id }
+
+    /// Height over width, from the file.
+    private var aspect: CGFloat {
+        CGFloat(file.media.height ?? 3) / CGFloat(max(file.media.width ?? 4, 1))
+    }
 
     var body: some View {
         let size = shown(in: available)
-        Color.clear
-            .frame(maxWidth: .infinity)
-            .frame(height: size.height)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
-            .overlay(alignment: .leading) {
-                AnimatedImage(image: image)
-                    .frame(width: size.width, height: size.height)
-                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
+        VStack(alignment: .leading, spacing: 10) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: size.height)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+                .overlay(alignment: .leading) {
+                    AnimatedImage(image: image)
+                        .frame(width: size.width, height: size.height)
+                        .clipShape(.rect(cornerRadius: cropping == nil ? 10 : 0, style: .continuous))
+                        .overlay {
+                            if cropping != nil {
+                                CropFrame(rect: Binding { cropping ?? .unit } set: { cropping = $0 }, size: size)
+                            } else if selected {
+                                ResizeFrame(size: size, aspect: aspect,
+                                            limit: available, resizing: $resizing) { width in
+                                    edits?.setWidth(id, UInt32(width.rounded()))
+                                }
+                            }
+                        }
+                        .contentShape(.rect)
+                        // Only while editing: in a session a tap on the card shows the answer.
+                        .gesture(TapGesture().onEnded {
+                            guard cropping == nil else { return }
+                            edits?.select(selected ? nil : id)
+                        }, including: edits == nil ? .none : .all)
+                }
+            if selected, let edits {
+                if let cropping {
+                    CropBar {
+                        self.cropping = nil
+                    } done: {
+                        self.cropping = nil
+                        edits.crop(id, cropping, size.width)
+                    }
+                } else {
+                    PictureBar(width: width, shown: size.width, limit: available,
+                               aspect: aspect, canCrop: !file.isAnimatable,
+                               crop: { cropping = .unit },
+                               setWidth: { edits.setWidth(id, $0) },
+                               remove: { edits.remove(id) })
+                }
             }
-            .accessibilityElement()
-            .accessibilityLabel("Picture")
-            .task(id: file.url) {
-                let url = file.url
-                image = await Task.detached { Self.decode(url) }.value
-            }
+        }
+        .onChange(of: selected) { _, now in if !now { cropping = nil } }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Picture")
+        .task(id: file.url) {
+            let url = file.url
+            image = await Task.detached { Self.decode(url) }.value
+        }
     }
 
     /// The size the picture takes, given the width there is.
@@ -93,6 +147,10 @@ private struct PictureView: View {
         let natural = CGSize(width: CGFloat(file.media.width ?? 800) / 2,
                              height: CGFloat(file.media.height ?? 600) / 2)
         guard natural.width > 0, natural.height > 0, width > 0 else { return CGSize(width: 0, height: 0) }
+        if let chosen = resizing ?? self.width.map(CGFloat.init) {
+            let shownWidth = min(chosen, width).rounded()
+            return CGSize(width: shownWidth, height: (shownWidth * natural.height / natural.width).rounded())
+        }
         let scale = min(1, width / natural.width, pictureHeight / natural.height)
         return CGSize(width: (natural.width * scale).rounded(), height: (natural.height * scale).rounded())
     }

@@ -21,6 +21,8 @@ struct DeckPage: View {
     /// The card deleted last, while Undo is offered for it.
     @State private var deleted: Deleted?
     @FocusState private var focus: CardField?
+    /// The picture selected for resizing or cropping; writing ends it.
+    @State private var picked: PickedPicture?
     /// The side a medium being picked goes to: the picker takes the focus away.
     @State private var mediaTarget: CardField?
     @State private var pickingPhoto = false
@@ -42,7 +44,10 @@ struct DeckPage: View {
             cardsList
             .scrollDismissesKeyboard(.interactively)
             #if os(macOS)
-            .onExitCommand { focus = nil }
+            .onExitCommand {
+                focus = nil
+                picked = nil
+            }
             #endif
             // From search: to the card, outlined until it has been seen.
             .onChange(of: slots.count) { before, _ in
@@ -63,6 +68,7 @@ struct DeckPage: View {
             // new height: text runs top down, so front and back start there, above the keyboard.
             .onChange(of: focus) { _, field in
                 guard let field else { return }
+                picked = nil
                 let id = switch field {
                 case let .front(id), let .back(id): id
                 }
@@ -83,16 +89,17 @@ struct DeckPage: View {
                 ToolbarItem(placement: .primaryAction) {
                     #if os(iOS)
                     // While writing, the same place ends it, as in Notes.
-                    if focus != nil {
+                    if focus != nil || picked != nil {
                         Button("Done", systemImage: "checkmark") {
                             focus = nil
+                            picked = nil
                             endEditing()
                         }
                     } else {
                         newCard(scroller)
                     }
                     #else
-                    // A Mac ends writing with a click elsewhere or Escape, so + stays.
+                    // A Mac ends writing with a click beside the cards or Escape, so + stays.
                     newCard(scroller)
                     #endif
                 }
@@ -190,6 +197,13 @@ struct DeckPage: View {
                 }
             }
             .padding(20)
+            // A click beside or between the cards ends writing, as in Notes; one on a card is
+            // the card's, which places the cursor.
+            .contentShape(.rect)
+            .onTapGesture {
+                focus = nil
+                picked = nil
+            }
         }
         .background(Color.groupedBackground)
         #else
@@ -209,7 +223,7 @@ struct DeckPage: View {
     }
 
     private func cardRow(_ slot: CardSlot) -> some View {
-        CardEditor(slot: slot, focus: $focus)
+        CardEditor(slot: slot, focus: $focus, picked: $picked)
             .overlay {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .strokeBorder(.tint, lineWidth: 3)
@@ -233,6 +247,13 @@ struct DeckPage: View {
             }
             // After the menu, so the menu belongs to the card and not to the width around it.
             .readableWidth()
+            #if os(macOS)
+            .contentShape(.rect)
+            .onTapGesture {
+                focus = nil
+                picked = nil
+            }
+            #endif
             .id(slot.id)
     }
 

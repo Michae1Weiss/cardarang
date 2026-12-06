@@ -279,7 +279,7 @@ fn a_picture_travels_with_its_card() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
     let picture = laptop.add_media(PIXEL_PNG, at(MORNING)).unwrap();
-    let front = Side { text: String::new(), media: vec![picture.clone()] };
+    let front = Side::with_media(String::new(), vec![picture.clone()]);
     laptop.add_card(&deck, &front, &Side::text("a pixel"), at(MORNING)).unwrap();
 
     let sent = laptop.sync(&mut server).unwrap();
@@ -290,6 +290,25 @@ fn a_picture_travels_with_its_card() {
     assert_eq!(phone.media_bytes(&picture).unwrap(), PIXEL_PNG);
     assert_eq!(phone.next_card(None, at(MORNING)).unwrap().unwrap().front.media, vec![picture]);
     assert_eq!(laptop.sync(&mut server).unwrap().files_uploaded, 0);
+    assert_converged(&laptop, &phone);
+}
+
+#[test]
+fn a_picture_width_reaches_every_device() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = laptop.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let mut front = Side::with_media("die Brücke", vec![picture.clone()]);
+    let card = laptop.add_card(&deck, &front, &Side::text("the bridge"), at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    front.widths.insert(picture.clone(), 160);
+    phone.update_card(&card, &front, &Side::text("the bridge"), at(MORNING + 1000)).unwrap();
+    phone.sync(&mut server).unwrap();
+    laptop.sync(&mut server).unwrap();
+
+    assert_eq!(laptop.card(&card).unwrap().front.widths.get(&picture), Some(&160));
     assert_converged(&laptop, &phone);
 }
 

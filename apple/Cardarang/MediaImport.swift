@@ -28,6 +28,35 @@ enum MediaImport {
         return output as Data
     }
 
+    /// The part of a picture inside `unit` (fractions of its upright width and height) as a new
+    /// file: PNG stays PNG, anything else becomes JPEG. `nil` when it is no picture.
+    static func cropped(_ data: Data, to unit: CGRect) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              // Full size and turned upright, as it is shown.
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+              ] as CFDictionary)
+        else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let rect = CGRect(x: unit.minX * bounds.width, y: unit.minY * bounds.height,
+                          width: unit.width * bounds.width, height: unit.height * bounds.height)
+            .integral.intersection(bounds)
+        guard !rect.isEmpty, let piece = image.cropping(to: rect) else { return nil }
+        let png = (CGImageSourceGetType(source) as String?) == UTType.png.identifier
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output, (png ? UTType.png : UTType.jpeg).identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, piece, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
+
     /// The formats the core recognises by their first bytes.
     private static func accepted(_ data: Data) -> Bool {
         let head = [UInt8](data.prefix(12))

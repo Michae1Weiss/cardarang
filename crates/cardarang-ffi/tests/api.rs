@@ -12,7 +12,7 @@ fn later(minutes: i64) -> Now {
 }
 
 fn text(text: &str) -> Side {
-    Side { text: text.to_owned(), media: Vec::new() }
+    Side { text: text.to_owned(), media: Vec::new(), ..Default::default() }
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn a_card_with_a_picture_is_studied_regraded_and_undone() {
     let deck = col.create_deck("Birds".into(), None, MORNING).unwrap();
 
     let picture = col.add_media(PIXEL_PNG.to_vec(), MORNING).unwrap();
-    let front = Side { text: String::new(), media: vec![picture.clone()] };
+    let front = Side { text: String::new(), media: vec![picture.clone()], ..Default::default() };
     let card = col.add_card(deck.clone(), front.clone(), text("a **robin**"), MORNING).unwrap();
 
     let next = col.next_card(Some(deck.clone()), MORNING).unwrap().unwrap();
@@ -95,7 +95,7 @@ fn errors_keep_their_kind() {
     let col = CardCollection::open_in_memory().unwrap();
     let deck = col.create_deck("D".into(), None, MORNING).unwrap();
 
-    let bad_media = Side { text: "x".into(), media: vec!["../../etc/passwd".into()] };
+    let bad_media = Side { text: "x".into(), media: vec!["../../etc/passwd".into()], ..Default::default() };
     assert!(matches!(
         col.add_card(deck.clone(), bad_media, text("y"), MORNING),
         Err(CardarangError::InvalidMediaId { .. })

@@ -17,7 +17,7 @@ struct CardView: View {
             VStack(alignment: .leading, spacing: 12) {
                 MarkdownText(card.front.text)
                     .font(.title2.weight(.semibold))
-                MediaList(ids: card.front.media)
+                MediaList(ids: card.front.media, widths: card.front.widths)
             }
             .padding(.horizontal, 24)
             // Room above the front for the grade badge and the drag labels.
@@ -28,7 +28,7 @@ struct CardView: View {
             VStack(alignment: .leading, spacing: 12) {
                 MarkdownText(card.back.text)
                     .font(.title3)
-                MediaList(ids: card.back.media)
+                MediaList(ids: card.back.media, widths: card.back.widths)
             }
             .padding(24)
             // As on the deck page: the answer starts under the line and reads downward.

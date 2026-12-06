@@ -1,0 +1,300 @@
+// A picture on a card being edited (ADR 0014), as in Pages: a tap selects it, a corner drags its
+// width, a bar under it offers Crop, three sizes and Remove. Cropping happens in place, the part
+// cut away dimmed, and keeps a new file; the width is the card's.
+
+import SwiftUI
+
+/// What a side being edited lets one do with its media.
+struct MediaEdits {
+    /// The side's selected picture, if any.
+    var selected: String?
+    var select: (String?) -> Void
+    var remove: (String) -> Void
+    /// `nil` gives the picture back its own size.
+    var setWidth: (String, UInt32?) -> Void
+    /// The part to keep, in fractions of the picture, and the width it is shown at now, so the
+    /// part kept stays at the same scale.
+    var crop: (String, CGRect, CGFloat) -> Void
+}
+
+/// The selected picture of a deck page: one at a time, on whichever side.
+struct PickedPicture: Equatable {
+    let field: CardField
+    let id: String
+}
+
+extension CGRect {
+    static let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+}
+
+extension MediaFile {
+    /// A GIF or WebP may move; cropping would keep only its first frame.
+    var isAnimatable: Bool { ["image/gif", "image/webp"].contains(media.mime) }
+}
+
+/// Sizes offered as S, M and L: Small and Medium by the picture's longest side, so a tall
+/// one gets smaller too; Large as wide as the side.
+enum PictureSize: CaseIterable {
+    case small, medium, large
+
+    /// The width that gives this size to a picture `aspect` (height over width) in shape.
+    func width(aspect: CGFloat) -> UInt32 {
+        if self == .large { return 2000 }
+        let side: CGFloat = self == .small ? 120 : 240
+        let width = aspect > 1 ? side / aspect : side
+        return UInt32(max(width.rounded(), CGFloat(minPictureWidth)))
+    }
+
+    var letter: String {
+        switch self {
+        case .small: "S"
+        case .medium: "M"
+        case .large: "L"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .small: "Small"
+        case .medium: "Medium"
+        case .large: "Full Width"
+        }
+    }
+}
+
+/// The outline of a selected picture and a handle on each corner that drags its width; the
+/// height follows the picture's shape.
+struct ResizeFrame: View {
+    let size: CGSize
+    /// Height over width.
+    let aspect: CGFloat
+    /// The width there is.
+    let limit: CGFloat
+    @Binding var resizing: CGFloat?
+    let commit: (CGFloat) -> Void
+    @State private var start: CGFloat?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.tint, lineWidth: 2.5)
+                .padding(-3)
+            ForEach(Corner.allCases, id: \.self) { corner in
+                Handle(corner: corner)
+                    .position(corner.inward(CGPoint(x: corner.x * size.width, y: corner.y * size.height)))
+                    .gesture(drag(corner))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func drag(_ corner: Corner) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let from = start ?? size.width
+                start = from
+                // Outward grows, from any corner; a vertical drag counts by the picture's shape.
+                let across = corner.x == 0 ? -value.translation.width : value.translation.width
+                let down = (corner.y == 0 ? -value.translation.height : value.translation.height) / max(aspect, 0.01)
+                let change = abs(across) >= abs(down) ? across : down
+                resizing = min(max(from + change, CGFloat(minPictureWidth)), limit)
+            }
+            .onEnded { _ in
+                if let resizing { commit(resizing) }
+                resizing = nil
+                start = nil
+            }
+    }
+}
+
+/// The smallest width a picture can be dragged to; the core refuses less.
+private let minPictureWidth: UInt32 = 40
+
+private enum Corner: CaseIterable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var x: CGFloat { self == .topLeading || self == .bottomLeading ? 0 : 1 }
+    var y: CGFloat { self == .topLeading || self == .topTrailing ? 0 : 1 }
+
+    /// How far a handle's touch area sits inside the picture from its corner: a Mac takes no
+    /// clicks outside the picture's frame.
+    static let reach: CGFloat = 16
+
+    func inward(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x + (x == 0 ? Self.reach : -Self.reach), y: point.y + (y == 0 ? Self.reach : -Self.reach))
+    }
+}
+
+/// A round white handle drawn on its corner, its touch area larger than it looks and mostly
+/// inside the picture.
+private struct Handle: View {
+    let corner: Corner
+
+    var body: some View {
+        Circle()
+            .fill(.white)
+            .overlay(Circle().strokeBorder(.tint, lineWidth: 2))
+            .frame(width: 14, height: 14)
+            .shadow(color: .black.opacity(0.2), radius: 1.5, y: 0.5)
+            .offset(x: corner.x == 0 ? -Corner.reach : Corner.reach, y: corner.y == 0 ? -Corner.reach : Corner.reach)
+            .frame(width: 36, height: 36)
+            .contentShape(.rect)
+    }
+}
+
+/// The part kept while cropping: the rest dimmed, a frame to move and corners to pull in.
+struct CropFrame: View {
+    @Binding var rect: CGRect
+    let size: CGSize
+    @State private var start: CGRect?
+
+    var body: some View {
+        let frame = CGRect(x: rect.minX * size.width, y: rect.minY * size.height,
+                           width: rect.width * size.width, height: rect.height * size.height)
+        ZStack {
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: size))
+                path.addRect(frame)
+            }
+            .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
+            Rectangle()
+                .strokeBorder(.white, lineWidth: 2)
+                .frame(width: frame.width, height: frame.height)
+                .contentShape(.rect)
+                .position(x: frame.midX, y: frame.midY)
+                .gesture(move)
+            ForEach(Corner.allCases, id: \.self) { corner in
+                Handle(corner: corner)
+                    .position(corner.inward(CGPoint(x: corner.x == 0 ? frame.minX : frame.maxX,
+                                                    y: corner.y == 0 ? frame.minY : frame.maxY)))
+                    .gesture(pull(corner))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    /// The smallest part kept, in fractions of the picture.
+    private let least: CGFloat = 0.1
+
+    private var move: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let from = start ?? rect
+                start = from
+                var moved = from.offsetBy(dx: value.translation.width / max(size.width, 1),
+                                          dy: value.translation.height / max(size.height, 1))
+                moved.origin.x = min(max(moved.minX, 0), 1 - moved.width)
+                moved.origin.y = min(max(moved.minY, 0), 1 - moved.height)
+                rect = moved
+            }
+            .onEnded { _ in start = nil }
+    }
+
+    private func pull(_ corner: Corner) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let from = start ?? rect
+                start = from
+                let dx = value.translation.width / max(size.width, 1)
+                let dy = value.translation.height / max(size.height, 1)
+                var minX = from.minX, maxX = from.maxX, minY = from.minY, maxY = from.maxY
+                if corner.x == 0 { minX = min(max(minX + dx, 0), maxX - least) } else { maxX = max(min(maxX + dx, 1), minX + least) }
+                if corner.y == 0 { minY = min(max(minY + dy, 0), maxY - least) } else { maxY = max(min(maxY + dy, 1), minY + least) }
+                rect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+            }
+            .onEnded { _ in start = nil }
+    }
+}
+
+/// Under a selected picture: Crop, the three sizes, back to its own size, Remove.
+struct PictureBar: View {
+    let width: UInt32?
+    /// The width it is shown at, and the width there is.
+    let shown: CGFloat
+    let limit: CGFloat
+    /// Height over width.
+    let aspect: CGFloat
+    let canCrop: Bool
+    let crop: () -> Void
+    let setWidth: (UInt32?) -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if canCrop {
+                icon("Crop", "crop", action: crop)
+                    .keyboardShortcut("k", modifiers: .command)
+                separator
+            }
+            ForEach(PictureSize.allCases, id: \.self) { size in
+                let chosen = isChosen(size)
+                Button { setWidth(size.width(aspect: aspect)) } label: {
+                    Text(size.letter)
+                        .font(.subheadline.weight(chosen ? .semibold : .regular))
+                        .foregroundStyle(chosen ? Color.accentColor : .primary)
+                        .frame(width: 34, height: 30)
+                        .background(chosen ? Color.accentColor.opacity(0.15) : .clear, in: .capsule)
+                        .contentShape(.capsule)
+                }
+                    .help(size.name)
+                    .accessibilityLabel(size.name)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+            if width != nil {
+                icon("Original Size", "arrow.counterclockwise") { setWidth(nil) }
+            }
+            separator
+            icon("Remove", "trash", role: .destructive, action: remove)
+                .keyboardShortcut(.delete, modifiers: [])
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .frame(height: 40)
+        .glassCapsule()
+    }
+
+    private func isChosen(_ size: PictureSize) -> Bool {
+        guard let width else { return false }
+        return size == .large ? width >= PictureSize.large.width(aspect: aspect) || shown >= limit - 0.5
+            : width == size.width(aspect: aspect)
+    }
+
+    private var separator: some View {
+        Divider().frame(height: 18).padding(.horizontal, 4)
+    }
+
+    private func icon(_ title: String, _ systemImage: String, role: ButtonRole? = nil,
+                      action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, role: role, action: action)
+            .labelStyle(.iconOnly)
+            .font(.body.weight(.medium))
+            .foregroundStyle(role == .destructive ? Color.red : .primary)
+            .frame(width: 36, height: 30)
+            .contentShape(.rect)
+            .help(title)
+    }
+}
+
+/// While cropping: Cancel and Done, Return and Escape on a Mac.
+struct CropBar: View {
+    let cancel: () -> Void
+    let done: () -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button("Cancel", action: cancel)
+                .keyboardShortcut(.cancelAction)
+                .padding(.horizontal, 12)
+            Divider().frame(height: 18)
+            Button("Crop", action: done)
+                .keyboardShortcut(.defaultAction)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 12)
+        }
+        .buttonStyle(.plain)
+        .frame(height: 40)
+        .padding(.horizontal, 4)
+        .glassCapsule()
+    }
+}

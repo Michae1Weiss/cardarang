@@ -358,15 +358,34 @@ fn a_picture_alone_is_a_valid_front_and_unknown_media_are_refused() {
     let picture = col.add_media(PIXEL_PNG, at(MORNING)).unwrap();
     assert_eq!(col.add_media(PIXEL_PNG, at(MORNING)).unwrap(), picture);
 
-    let front = Side { text: String::new(), media: vec![picture.clone()] };
+    let front = Side::with_media(String::new(), vec![picture.clone()]);
     let card = col.add_card(&deck, &front, &Side::text("a pixel"), at(MORNING)).unwrap();
     assert_eq!(col.card(&card).unwrap().front.media, vec![picture.clone()]);
     let media = col.media(&picture).unwrap();
     assert_eq!((media.mime.as_str(), media.width, media.height), ("image/png", Some(1), Some(1)));
 
-    let unknown = Side { text: "Q".into(), media: vec![MediaId::of(b"never added")] };
+    let unknown = Side::with_media("Q", vec![MediaId::of(b"never added")]);
     assert!(matches!(col.add_card(&deck, &unknown, &Side::default(), at(MORNING)), Err(Error::UnknownMedia(_))));
     assert!(matches!(col.add_media(b"%PDF-1.7", at(MORNING)), Err(Error::UnsupportedMedia)));
+}
+
+#[test]
+fn a_picture_keeps_the_width_it_was_given_until_it_leaves_the_side() {
+    let col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = col.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let mut back = Side::with_media("die Brücke", vec![picture.clone()]);
+    back.widths.insert(picture.clone(), 120);
+    let card = col.add_card(&deck, &Side::text("the bridge"), &back, at(MORNING)).unwrap();
+    assert_eq!(col.card(&card).unwrap().back.widths.get(&picture), Some(&120));
+
+    back.media.clear();
+    col.update_card(&card, &Side::text("the bridge"), &back, at(MORNING)).unwrap();
+    assert!(col.card(&card).unwrap().back.widths.is_empty());
+
+    let mut tiny = Side::with_media("die Brücke", vec![picture.clone()]);
+    tiny.widths.insert(picture, 10);
+    assert!(matches!(col.update_card(&card, &Side::text("the bridge"), &tiny, at(MORNING)), Err(Error::PictureWidth(10))));
 }
 
 #[test]

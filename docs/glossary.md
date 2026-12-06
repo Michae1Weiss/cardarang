@@ -11,6 +11,10 @@ The project's terms. Code uses the same words (snake case), so a term can be sea
 **medium** (`Media`, `MediaId`)
 : An image, audio or video file, named by the SHA-256 of its bytes and never changed.
 
+**picture width** (`Side::widths`)
+: The width in points a picture was given on one side of a card; without one it shows at its
+own size (ADR 0014).
+
 **deck colour**, **symbol**
 : How a deck is told apart (ADR 0013): a colour by name from the core's palette, derived from
   the id until one is picked, and one emoji or nothing, which shows the name's first letter.

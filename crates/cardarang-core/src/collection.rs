@@ -3,7 +3,7 @@
 //! `store_schedule`, from a replay of the card's graded reviews.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use fsrs::MemoryState;
@@ -91,11 +91,21 @@ impl Card {
 pub struct Side {
     pub text: String,
     pub media: Vec<MediaId>,
+    /// Pictures given a width, in points; the others show at their own size. Entries for media
+    /// not on the side are dropped on save.
+    pub widths: BTreeMap<MediaId, u32>,
 }
+
+/// The narrowest and widest a picture can be made, in points.
+pub const PICTURE_WIDTHS: std::ops::RangeInclusive<u32> = 40..=2000;
 
 impl Side {
     pub fn text(text: impl Into<String>) -> Self {
-        Side { text: text.into(), media: Vec::new() }
+        Side { text: text.into(), media: Vec::new(), widths: BTreeMap::new() }
+    }
+
+    pub fn with_media(text: impl Into<String>, media: Vec<MediaId>) -> Self {
+        Side { text: text.into(), media, widths: BTreeMap::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -141,7 +151,8 @@ WITH RECURSIVE scope(id) AS (
 /// for no media, so an empty back is exactly these two values.
 pub(crate) const STUDYABLE: &str = "c.deleted = 0 AND NOT (c.back = '' AND c.back_media = '[]')";
 
-const CARD_COLUMNS: &str = "c.id, c.deck_id, c.front, c.front_media, c.back, c.back_media";
+const CARD_COLUMNS: &str =
+    "c.id, c.deck_id, c.front, c.front_media, c.back, c.back_media, c.front_widths, c.back_widths";
 
 pub struct Collection {
     pub(crate) db: Connection,
@@ -325,9 +336,10 @@ impl Collection {
         let (front, back) = (self.checked(front, true)?, self.checked(back, false)?);
         let id = CardId(Uuid::now_v7().to_string());
         self.db.execute(
-            "INSERT INTO cards (id, deck_id, front, front_media, back, back_media, created_ms, modified_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-            params![id.0, deck.0, front.0, front.1, back.0, back.1, now.ms],
+            "INSERT INTO cards (id, deck_id, front, front_media, back, back_media, created_ms, modified_ms,
+                                front_widths, back_widths)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
+            params![id.0, deck.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2],
         )?;
         Ok(id)
     }
@@ -336,9 +348,9 @@ impl Collection {
         let (front, back) = (self.checked(front, true)?, self.checked(back, false)?);
         let changed = self.db.execute(
             "UPDATE cards SET front = ?2, front_media = ?3, back = ?4, back_media = ?5,
-                 modified_ms = ?6, usn = -1
+                 modified_ms = ?6, front_widths = ?7, back_widths = ?8, usn = -1
              WHERE id = ?1 AND deleted = 0",
-            params![id.0, front.0, front.1, back.0, back.1, now.ms],
+            params![id.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2],
         )?;
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
@@ -645,8 +657,9 @@ impl Collection {
         self.media.read(id)
     }
 
-    /// Trimmed text and the media list as stored, after checking that every medium exists.
-    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String)> {
+    /// Trimmed text, the media list and the widths as stored, after checking that every medium
+    /// exists and every width is in [`PICTURE_WIDTHS`].
+    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String, String)> {
         if is_front && side.is_empty() {
             return Err(Error::Empty("front"));
         }
@@ -660,7 +673,11 @@ impl Collection {
                 return Err(Error::UnknownMedia(id.as_str().to_owned()));
             }
         }
-        Ok((side.text.trim().to_owned(), media_list_to_db(&side.media)))
+        if let Some(width) = side.widths.values().find(|w| !PICTURE_WIDTHS.contains(w)) {
+            return Err(Error::PictureWidth(*width));
+        }
+        let widths = side.widths.iter().filter(|(id, _)| side.media.contains(id));
+        Ok((side.text.trim().to_owned(), media_list_to_db(&side.media), widths_to_db(widths)))
     }
 
     fn count_cards(&self, scope: Option<&DeckId>, condition: &str) -> Result<u32> {
@@ -783,13 +800,28 @@ pub(crate) fn media_list_from_db(json: &str) -> rusqlite::Result<Vec<MediaId>> {
     ids.iter().map(|id| MediaId::parse(id).map_err(|e| invalid(Box::new(e)))).collect()
 }
 
+pub(crate) fn widths_to_db<'a>(widths: impl Iterator<Item = (&'a MediaId, &'a u32)>) -> String {
+    let map: BTreeMap<&str, u32> = widths.map(|(id, w)| (id.as_str(), *w)).collect();
+    serde_json::to_string(&map).expect("a map of strings to numbers serialises")
+}
+
+pub(crate) fn widths_from_db(json: &str) -> rusqlite::Result<BTreeMap<MediaId, u32>> {
+    let invalid = |e: Box<dyn std::error::Error + Send + Sync>| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e)
+    };
+    let map: BTreeMap<String, u32> = serde_json::from_str(json).map_err(|e| invalid(Box::new(e)))?;
+    map.into_iter().map(|(id, w)| Ok((MediaId::parse(&id).map_err(|e| invalid(Box::new(e)))?, w))).collect()
+}
+
 fn card_from_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
-    Ok(Card {
-        id: CardId(r.get(0)?),
-        deck: DeckId(r.get(1)?),
-        front: Side { text: r.get(2)?, media: media_list_from_db(&r.get::<_, String>(3)?)? },
-        back: Side { text: r.get(4)?, media: media_list_from_db(&r.get::<_, String>(5)?)? },
-    })
+    let side = |text: usize, media: usize, widths: usize| -> rusqlite::Result<Side> {
+        Ok(Side {
+            text: r.get(text)?,
+            media: media_list_from_db(&r.get::<_, String>(media)?)?,
+            widths: widths_from_db(&r.get::<_, String>(widths)?)?,
+        })
+    };
+    Ok(Card { id: CardId(r.get(0)?), deck: DeckId(r.get(1)?), front: side(2, 3, 6)?, back: side(4, 5, 7)? })
 }
 
 fn non_empty<'a>(value: &'a str, field: &'static str) -> Result<&'a str> {

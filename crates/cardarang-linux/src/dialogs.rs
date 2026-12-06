@@ -119,7 +119,7 @@ pub fn edit_card(ctx: &Rc<App>, card: &Card) {
     dialog.set_extra_child(Some(&fields));
 
     let id = card.id.clone();
-    let media = (card.front.media.clone(), card.back.media.clone());
+    let sides = (card.front.clone(), card.back.clone());
     dialog.connect_response(
         None,
         glib::clone!(
@@ -133,9 +133,9 @@ pub fn edit_card(ctx: &Rc<App>, card: &Card) {
                 let col = ctx.col.borrow();
                 let result = match response {
                     "save" => {
-                        // The entries edit only the text; the card keeps its media.
-                        let front = Side { text: front.text().into(), media: media.0.clone() };
-                        let back = Side { text: back.text().into(), media: media.1.clone() };
+                        // The entries edit only the text; the card keeps its media and their widths.
+                        let front = Side { text: front.text().into(), ..sides.0.clone() };
+                        let back = Side { text: back.text().into(), ..sides.1.clone() };
                         col.update_card(&id, &front, &back, now())
                     }
                     "delete" => col.delete_card(&id, now()),

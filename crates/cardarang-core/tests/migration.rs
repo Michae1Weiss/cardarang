@@ -58,6 +58,8 @@ fn a_first_version_collection_keeps_its_cards_and_answers() {
     let deck = &col.decks().unwrap()[0];
     assert!(!deck.color.is_empty());
     assert_eq!(deck.symbol, "");
+    // Schema 4: no picture has a width of its own.
+    assert!(col.card(&card.id).unwrap().back.widths.is_empty());
     drop(col);
 
     // Opening again runs no step twice.

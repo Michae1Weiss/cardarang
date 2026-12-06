@@ -10,7 +10,7 @@ mod stats;
 mod sync;
 mod time;
 
-pub use collection::{Card, CardId, Collection, DECK_COLORS, Deck, DeckId, ReviewId, ReviewSlot, Side, StudyCounts};
+pub use collection::{Card, CardId, Collection, DECK_COLORS, Deck, DeckId, PICTURE_WIDTHS, ReviewId, ReviewSlot, Side, StudyCounts};
 pub use markdown::{Block, ListMarker, RichText, Span, Style};
 pub use media::{MAX_MEDIA_BYTES, Media, MediaId, MediaKind};
 pub use schedule::{Answer, Review, Schedule, Scheduler};
@@ -30,6 +30,8 @@ pub enum Error {
     UnknownColor(String),
     #[error("a deck's symbol is one emoji")]
     SymbolTooLong,
+    #[error("a picture is between 40 and 2000 points wide, not {0}")]
+    PictureWidth(u32),
     #[error("unknown media {0}")]
     UnknownMedia(String),
     #[error("not a media id: {0:?}")]

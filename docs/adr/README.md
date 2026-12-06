@@ -22,3 +22,4 @@ New record: copy [template.md](template.md), take the next number, add a row bel
 | [0011](0011-a-session-ends.md) | A session ends: a forgotten card returns once, then waits at least ten minutes | accepted |
 | [0012](0012-mac-app-from-the-same-views.md) | The Mac app: a second target of the same SwiftUI code, laid out as a Mac app | accepted |
 | [0013](0013-deck-colour-and-symbol.md) | A deck has a colour and a symbol, stored by name and synced like its name | accepted |
+| [0014](0014-picture-size-and-crop.md) | A picture's width belongs to the card; a crop is a new file | accepted |

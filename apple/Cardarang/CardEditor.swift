@@ -14,20 +14,28 @@ enum CardField: Hashable {
 struct CardEditor: View {
     @Bindable var slot: CardSlot
     let focus: FocusState<CardField?>.Binding
+    @Binding var picked: PickedPicture?
     @State private var width: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
             SideEditor(text: $slot.front, selection: $slot.frontSelection, media: $slot.frontMedia,
-                       placeholder: slot.card == nil ? "New card" : "Front",
-                       font: .title2.weight(.semibold), field: .front(slot.id), focus: focus, fills: false,
-                       attach: { data in Task { await slot.attach(data, front: true) } })
+                       widths: $slot.frontWidths, placeholder: slot.card == nil ? "New card" : "Front",
+                       font: .title2.weight(.semibold), field: .front(slot.id), focus: focus, picked: $picked,
+                       fills: false,
+                       attach: { data in Task { await slot.attach(data, front: true) } },
+                       crop: { id, unit, shown in
+                           Task { await slot.crop(id, to: unit, shownWidth: shown, front: true) }
+                       })
                 .padding(.top, 20)
             Divider().padding(.horizontal, 24)
             SideEditor(text: $slot.back, selection: $slot.backSelection, media: $slot.backMedia,
-                       placeholder: "Back", font: .title3,
-                       field: .back(slot.id), focus: focus, fills: true,
-                       attach: { data in Task { await slot.attach(data, front: false) } })
+                       widths: $slot.backWidths, placeholder: "Back", font: .title3,
+                       field: .back(slot.id), focus: focus, picked: $picked, fills: true,
+                       attach: { data in Task { await slot.attach(data, front: false) } },
+                       crop: { id, unit, shown in
+                           Task { await slot.crop(id, to: unit, shownWidth: shown, front: false) }
+                       })
         }
         // A front is one line: Return goes on to the back, as in a form.
         .onChange(of: slot.front) { _, front in
@@ -71,15 +79,18 @@ private struct SideEditor: View {
     @Binding var text: String
     @Binding var selection: TextSelection?
     @Binding var media: [String]
+    @Binding var widths: [String: UInt32]
     let placeholder: String
     let font: Font
     let field: CardField
     let focus: FocusState<CardField?>.Binding
+    @Binding var picked: PickedPicture?
     /// The back takes the card's remaining height, its text at the top, growing down; the front
     /// only its text's height.
     let fills: Bool
     /// A picture or sound dropped on the side or pasted into it.
     let attach: (Data) -> Void
+    let crop: (String, CGRect, CGFloat) -> Void
     @State private var dropping = false
 
     var body: some View {
@@ -116,7 +127,7 @@ private struct SideEditor: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            MediaList(ids: media) { id in media.removeAll { $0 == id } }
+            MediaList(ids: media, widths: widths, edits: edits)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
@@ -126,6 +137,7 @@ private struct SideEditor: View {
         // below the text does in Notes; a tap in the text being edited places it there.
         .contentShape(.rect)
         .onTapGesture {
+            picked = nil
             selection = TextSelection(insertionPoint: text.endIndex)
             focus.wrappedValue = field
             #if os(macOS)
@@ -149,6 +161,26 @@ private struct SideEditor: View {
                     .padding(6)
             }
         }
+    }
+
+    private var edits: MediaEdits {
+        MediaEdits(
+            selected: picked?.field == field ? picked?.id : nil,
+            select: { id in
+                picked = id.map { PickedPicture(field: field, id: $0) }
+                // The keyboard goes, so the picture's bar is in view.
+                if id != nil { focus.wrappedValue = nil }
+            },
+            remove: { id in
+                media.removeAll { $0 == id }
+                widths[id] = nil
+                picked = nil
+            },
+            setWidth: { id, width in widths[id] = width },
+            crop: { id, unit, shown in
+                picked = nil
+                crop(id, unit, shown)
+            })
     }
 
     /// A line break where the cursor is, replacing what is selected. The selection's indices

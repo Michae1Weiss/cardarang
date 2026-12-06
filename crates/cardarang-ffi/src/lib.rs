@@ -3,6 +3,7 @@
 //! Holds no rules of its own; each method forwards to `cardarang_core::Collection`.
 //! Rules: docs/adr/0009-apple-apps.md
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -23,6 +24,8 @@ pub enum CardarangError {
     UnknownColor { color: String },
     #[error("a deck's symbol is one emoji")]
     SymbolTooLong,
+    #[error("a picture is between 40 and 2000 points wide")]
+    PictureWidth,
     #[error("unknown media {id}")]
     UnknownMedia { id: String },
     #[error("not a media id: {id:?}")]
@@ -50,6 +53,7 @@ impl From<core::Error> for CardarangError {
             core::Error::DeckIntoItself => Self::DeckIntoItself,
             core::Error::UnknownColor(color) => Self::UnknownColor { color },
             core::Error::SymbolTooLong => Self::SymbolTooLong,
+            core::Error::PictureWidth(_) => Self::PictureWidth,
             core::Error::UnknownMedia(id) => Self::UnknownMedia { id },
             core::Error::InvalidMediaId(id) => Self::InvalidMediaId { id },
             core::Error::UnsupportedMedia => Self::UnsupportedMedia,
@@ -125,6 +129,9 @@ pub fn deck_colors() -> Vec<String> {
 pub struct Side {
     pub text: String,
     pub media: Vec<String>,
+    /// Pictures given a width, in points, by media id; the others show at their own size.
+    #[uniffi(default)]
+    pub widths: HashMap<String, u32>,
 }
 
 impl TryFrom<Side> for core::Side {
@@ -132,13 +139,22 @@ impl TryFrom<Side> for core::Side {
 
     fn try_from(side: Side) -> Result<Self> {
         let media = side.media.iter().map(|id| core::MediaId::parse(id)).collect::<core::Result<_>>()?;
-        Ok(core::Side { text: side.text, media })
+        let widths = side
+            .widths
+            .iter()
+            .map(|(id, width)| Ok((core::MediaId::parse(id)?, *width)))
+            .collect::<core::Result<_>>()?;
+        Ok(core::Side { text: side.text, media, widths })
     }
 }
 
 impl From<core::Side> for Side {
     fn from(side: core::Side) -> Self {
-        Side { text: side.text, media: side.media.iter().map(|id| id.as_str().to_owned()).collect() }
+        Side {
+            text: side.text,
+            media: side.media.iter().map(|id| id.as_str().to_owned()).collect(),
+            widths: side.widths.iter().map(|(id, width)| (id.as_str().to_owned(), *width)).collect(),
+        }
     }
 }
 
