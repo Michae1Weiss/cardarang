@@ -19,6 +19,10 @@ pub enum CardarangError {
     NotFound,
     #[error("a deck cannot move into itself or one of its sub-decks")]
     DeckIntoItself,
+    #[error("unknown deck colour {color:?}")]
+    UnknownColor { color: String },
+    #[error("a deck's symbol is one emoji")]
+    SymbolTooLong,
     #[error("unknown media {id}")]
     UnknownMedia { id: String },
     #[error("not a media id: {id:?}")]
@@ -44,6 +48,8 @@ impl From<core::Error> for CardarangError {
             core::Error::Empty(what) => Self::Empty { what: what.to_owned() },
             core::Error::NotFound => Self::NotFound,
             core::Error::DeckIntoItself => Self::DeckIntoItself,
+            core::Error::UnknownColor(color) => Self::UnknownColor { color },
+            core::Error::SymbolTooLong => Self::SymbolTooLong,
             core::Error::UnknownMedia(id) => Self::UnknownMedia { id },
             core::Error::InvalidMediaId(id) => Self::InvalidMediaId { id },
             core::Error::UnsupportedMedia => Self::UnsupportedMedia,
@@ -102,6 +108,16 @@ pub struct Deck {
     pub name: String,
     /// `None` for a top-level deck.
     pub parent: Option<String>,
+    /// One of `deck_colors()`: chosen, or derived from the id.
+    pub color: String,
+    /// An emoji, such as a flag; empty shows the name's first letter.
+    pub symbol: String,
+}
+
+/// The colours a deck can have, by name; the app draws each in its own way.
+#[uniffi::export]
+pub fn deck_colors() -> Vec<String> {
+    core::DECK_COLORS.iter().map(|c| (*c).to_owned()).collect()
 }
 
 /// One side of a card: Markdown text and the ids of its media, in display order.
@@ -306,7 +322,7 @@ impl CardCollection {
         let decks = self.lock().decks()?;
         Ok(decks
             .into_iter()
-            .map(|d| Deck { id: d.id.0, name: d.name, parent: d.parent.map(|p| p.0) })
+            .map(|d| Deck { id: d.id.0, name: d.name, parent: d.parent.map(|p| p.0), color: d.color, symbol: d.symbol })
             .collect())
     }
 
@@ -317,6 +333,11 @@ impl CardCollection {
 
     pub fn rename_deck(&self, id: String, name: String, now: Now) -> Result<()> {
         Ok(self.lock().rename_deck(&core::DeckId(id), &name, now.into())?)
+    }
+
+    /// `color` one of `deck_colors()`, `symbol` an emoji or empty.
+    pub fn set_deck_style(&self, id: String, color: String, symbol: String, now: Now) -> Result<()> {
+        Ok(self.lock().set_deck_style(&core::DeckId(id), &color, &symbol, now.into())?)
     }
 
     /// Puts the deck, with its sub-decks and cards, under `parent`; `None` makes it top-level.

@@ -180,6 +180,22 @@ fn a_moved_deck_arrives_moved() {
 }
 
 #[test]
+fn a_deck_style_reaches_every_device() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let german = laptop.create_deck("German", None, at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    phone.set_deck_style(&german, "orange", "🇩🇪", at(MORNING + 1000)).unwrap();
+    phone.sync(&mut server).unwrap();
+    laptop.sync(&mut server).unwrap();
+
+    let deck = &laptop.decks().unwrap()[0];
+    assert_eq!((deck.color.as_str(), deck.symbol.as_str()), ("orange", "🇩🇪"));
+    assert_eq!(laptop.decks().unwrap(), phone.decks().unwrap());
+}
+
+#[test]
 fn a_restored_card_comes_back_on_every_device() {
     let (mut server, mut laptop, mut phone) = setup();
     let deck = laptop.create_deck("German", None, at(MORNING)).unwrap();

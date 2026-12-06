@@ -22,6 +22,7 @@ struct MacRoot: View {
     @State private var cards: [Card] = []
     @State private var naming: DeckNaming?
     @State private var deleting: Deck?
+    @State private var styling: String?
 
     var body: some View {
         NavigationSplitView {
@@ -59,6 +60,9 @@ struct MacRoot: View {
         } message: {
             Text("All its cards are deleted too.")
         }
+        .sheet(item: Binding(get: { styling.map(StyledDeck.init) }, set: { styling = $0?.id })) { item in
+            DeckStyleSheet(library: library, deckID: item.id)
+        }
         .onAppear { Task { await library.refresh() } }
         .task(id: library.decks.count) {
             // CARDARANG_OPEN=deck:<name> once the decks are known.
@@ -80,13 +84,18 @@ struct MacRoot: View {
             }
             Section("Decks") {
                 ForEach(library.decks, id: \.id) { deck in
-                    Label(deck.name, systemImage: "rectangle.stack")
-                        .badge(library.deckOutlooks[deck.id]?.readyCount ?? 0)
+                    Label {
+                        Text(deck.name)
+                    } icon: {
+                        DeckIcon(deck: deck, size: 20)
+                    }
+                    .badge(library.deckOutlooks[deck.id]?.readyCount ?? 0)
                         .tag(SidebarItem.deck(deck.id))
                         .contextMenu {
                             Button("Rename…", systemImage: "pencil") {
                                 naming = DeckNaming(deck: deck.id, name: deck.name)
                             }
+                            Button("Colour and Symbol…", systemImage: "paintpalette") { styling = deck.id }
                             Button("Delete…", systemImage: "trash", role: .destructive) { deleting = deck }
                         }
                 }
@@ -158,6 +167,11 @@ struct MacRoot: View {
             cards = all
         }
     }
+}
+
+/// The deck whose colour and symbol the sheet shows.
+private struct StyledDeck: Identifiable {
+    let id: String
 }
 
 /// A deck being named in the alert: `deck` is `nil` for a new one.

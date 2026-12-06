@@ -53,6 +53,11 @@ fn a_first_version_collection_keeps_its_cards_and_answers() {
     assert_eq!(col.undo_last_review(at(MORNING + 60_000)).unwrap(), Some(card.id.clone()));
     assert_eq!(col.study_counts(None, at(MORNING)).unwrap(), StudyCounts { due: 0, new: 1 });
     col.answer(&card.id, Answer::Knew, at(MORNING)).unwrap();
+
+    // Schema 3: the deck has a colour of its own and no symbol.
+    let deck = &col.decks().unwrap()[0];
+    assert!(!deck.color.is_empty());
+    assert_eq!(deck.symbol, "");
     drop(col);
 
     // Opening again runs no step twice.

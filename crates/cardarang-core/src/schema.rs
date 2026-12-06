@@ -7,7 +7,7 @@ use crate::{Error, Result};
 
 /// Step `n` (1-based) takes a collection from version `n - 1` to `n`. Steps are never edited
 /// once released: a change is a new step.
-const STEPS: &[&str] = &[V1, V2];
+const STEPS: &[&str] = &[V1, V2, V3];
 
 pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
     let latest = STEPS.len() as i32;
@@ -113,4 +113,10 @@ CREATE TABLE media (
     created_ms INTEGER NOT NULL,
     usn        INTEGER NOT NULL DEFAULT -1
 );
+";
+
+/// A deck's look (ADR 0013): a colour name and a symbol, empty for the defaults the core derives.
+const V3: &str = "
+ALTER TABLE decks ADD COLUMN color TEXT NOT NULL DEFAULT '';
+ALTER TABLE decks ADD COLUMN symbol TEXT NOT NULL DEFAULT '';
 ";

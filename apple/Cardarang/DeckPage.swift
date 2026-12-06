@@ -15,6 +15,7 @@ struct DeckPage: View {
     @State private var slots: [CardSlot] = []
     @State private var title = ""
     @State private var confirmingDelete = false
+    @State private var styling = false
     /// The slot of `card`, marked for a moment once the page has scrolled to it.
     @State private var found: UUID?
     /// The card deleted last, while Undo is offered for it.
@@ -119,7 +120,8 @@ struct DeckPage: View {
         .toolbarRole(.editor)
         .toolbarTitleMenu {
             if let deck = library.deck(deckID) {
-                DeckActions(library: library, deck: deck, rename: nil, delete: { confirmingDelete = true })
+                DeckActions(library: library, deck: deck, rename: nil, style: { styling = true },
+                            delete: { confirmingDelete = true })
             }
         }
         .onChange(of: title) { _, name in
@@ -130,6 +132,10 @@ struct DeckPage: View {
         // The empty card became a card: put a new empty one after it.
         .onChange(of: slots.last?.card?.id) { _, id in
             if id != nil { slots.append(blank()) }
+        }
+        .sheet(isPresented: $styling) {
+            DeckStyleSheet(library: library, deckID: deckID)
+                .presentationDetents([.medium, .large])
         }
         .confirmationDialog(
             "Delete “\(library.deck(deckID)?.name ?? "")”?", isPresented: $confirmingDelete, titleVisibility: .visible

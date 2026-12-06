@@ -37,6 +37,11 @@ pub struct DeckRow {
     pub parent_id: Option<String>,
     pub modified_ms: i64,
     pub deleted: bool,
+    /// Empty for the default; absent in rows from before schema 3.
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub symbol: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,18 +242,27 @@ impl Collection {
         for deck in &changes.decks {
             let local: Option<DeckRow> = tx
                 .query_row(
-                    "SELECT id, name, parent_id, modified_ms, deleted FROM decks WHERE id = ?1",
+                    "SELECT id, name, parent_id, modified_ms, deleted, color, symbol FROM decks WHERE id = ?1",
                     [&deck.id],
                     deck_from_row,
                 )
                 .optional()?;
             if local.is_none_or(|l| deck_key(deck) > deck_key(&l)) {
                 tx.execute(
-                    "INSERT INTO decks (id, name, parent_id, modified_ms, deleted, usn)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                    "INSERT INTO decks (id, name, parent_id, modified_ms, deleted, usn, color, symbol)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                      ON CONFLICT(id) DO UPDATE SET name = ?2, parent_id = ?3,
-                         modified_ms = ?4, deleted = ?5, usn = ?6",
-                    params![deck.id, deck.name, deck.parent_id, deck.modified_ms, deck.deleted, usn],
+                         modified_ms = ?4, deleted = ?5, usn = ?6, color = ?7, symbol = ?8",
+                    params![
+                        deck.id,
+                        deck.name,
+                        deck.parent_id,
+                        deck.modified_ms,
+                        deck.deleted,
+                        usn,
+                        deck.color,
+                        deck.symbol
+                    ],
                 )?;
             }
         }
@@ -319,7 +333,7 @@ impl Collection {
         let decks = self
             .db
             .prepare(&format!(
-                "SELECT id, name, parent_id, modified_ms, deleted FROM decks WHERE {condition}"
+                "SELECT id, name, parent_id, modified_ms, deleted, color, symbol FROM decks WHERE {condition}"
             ))?
             .query_map([value], deck_from_row)?
             .collect::<rusqlite::Result<_>>()?;
@@ -394,8 +408,8 @@ const CARD_ROW_COLUMNS: &str =
 
 /// Last-writer-wins ordering. Ties on `modified_ms` fall back to the row's
 /// content so that every device picks the same winner and none diverge.
-fn deck_key(d: &DeckRow) -> (i64, bool, &str, Option<&str>) {
-    (d.modified_ms, d.deleted, &d.name, d.parent_id.as_deref())
+fn deck_key(d: &DeckRow) -> (i64, bool, &str, Option<&str>, &str, &str) {
+    (d.modified_ms, d.deleted, &d.name, d.parent_id.as_deref(), &d.color, &d.symbol)
 }
 
 #[allow(clippy::type_complexity)]
@@ -414,6 +428,8 @@ fn deck_from_row(r: &rusqlite::Row) -> rusqlite::Result<DeckRow> {
         parent_id: r.get(2)?,
         modified_ms: r.get(3)?,
         deleted: r.get(4)?,
+        color: r.get(5)?,
+        symbol: r.get(6)?,
     })
 }
 

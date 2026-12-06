@@ -50,6 +50,25 @@ pub struct Deck {
     pub id: DeckId,
     pub name: String,
     pub parent: Option<DeckId>,
+    /// One of [`DECK_COLORS`]: the one chosen, else one derived from the id.
+    pub color: String,
+    /// An emoji, such as a flag; empty shows the name's first letter.
+    pub symbol: String,
+}
+
+/// The colours a deck can have, by name, so every front end draws them its own way (ADR 0013).
+pub const DECK_COLORS: [&str; 12] =
+    ["red", "orange", "yellow", "green", "mint", "teal", "blue", "indigo", "purple", "pink", "brown", "gray"];
+
+/// The longest symbol in bytes: a flag is 8, a family emoji about 25.
+const MAX_SYMBOL_BYTES: usize = 32;
+
+/// The colour of a deck that has none chosen: the same on every device, and spread over the
+/// palette so that decks differ from the start. Gray is left for the learner to pick.
+fn default_color(id: &DeckId) -> &'static str {
+    // FNV-1a over the id; the end of a UUID v7 is random, its start a timestamp.
+    let hash = id.0.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    DECK_COLORS[(hash % (DECK_COLORS.len() as u64 - 1)) as usize]
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,12 +198,16 @@ impl Collection {
     pub fn decks(&self) -> Result<Vec<Deck>> {
         let mut stmt = self
             .db
-            .prepare("SELECT id, name, parent_id FROM decks WHERE deleted = 0 ORDER BY name")?;
+            .prepare("SELECT id, name, parent_id, color, symbol FROM decks WHERE deleted = 0 ORDER BY name")?;
         let rows = stmt.query_map([], |r| {
+            let id = DeckId(r.get(0)?);
+            let color: String = r.get(3)?;
             Ok(Deck {
-                id: DeckId(r.get(0)?),
+                color: if color.is_empty() { default_color(&id).to_owned() } else { color },
+                id,
                 name: r.get(1)?,
                 parent: r.get::<_, Option<String>>(2)?.map(DeckId),
+                symbol: r.get(4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -195,6 +218,27 @@ impl Collection {
         let changed = self.db.execute(
             "UPDATE decks SET name = ?2, modified_ms = ?3, usn = -1 WHERE id = ?1 AND deleted = 0",
             params![id.0, name, now.ms],
+        )?;
+        if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
+    }
+
+    /// Sets how the deck looks: `color` one of [`DECK_COLORS`], `symbol` an emoji or empty.
+    ///
+    /// # Errors
+    /// [`Error::UnknownColor`] for any other colour; [`Error::SymbolTooLong`] for a symbol
+    /// longer than one emoji.
+    pub fn set_deck_style(&self, id: &DeckId, color: &str, symbol: &str, now: Now) -> Result<()> {
+        if !DECK_COLORS.contains(&color) {
+            return Err(Error::UnknownColor(color.to_owned()));
+        }
+        let symbol = symbol.trim();
+        if symbol.len() > MAX_SYMBOL_BYTES {
+            return Err(Error::SymbolTooLong);
+        }
+        let changed = self.db.execute(
+            "UPDATE decks SET color = ?2, symbol = ?3, modified_ms = ?4, usn = -1
+             WHERE id = ?1 AND deleted = 0",
+            params![id.0, color, symbol, now.ms],
         )?;
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }

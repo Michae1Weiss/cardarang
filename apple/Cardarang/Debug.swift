@@ -62,6 +62,8 @@ enum Debug {
 
         let german = try collection.createDeck(name: "German", parent: nil, now: now)
         let english = try collection.createDeck(name: "English", parent: nil, now: now)
+        try collection.setDeckStyle(id: german, color: "orange", symbol: "🇩🇪", now: now)
+        try collection.setDeckStyle(id: english, color: "blue", symbol: "🇬🇧", now: now)
         for (deck, front, back) in [
             (german, "die Ausrede", "the excuse"),
             (german, "Feierabend", "the *end* of the working day\n<u>after work</u>"),

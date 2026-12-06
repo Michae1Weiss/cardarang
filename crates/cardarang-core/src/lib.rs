@@ -10,7 +10,7 @@ mod stats;
 mod sync;
 mod time;
 
-pub use collection::{Card, CardId, Collection, Deck, DeckId, ReviewId, ReviewSlot, Side, StudyCounts};
+pub use collection::{Card, CardId, Collection, DECK_COLORS, Deck, DeckId, ReviewId, ReviewSlot, Side, StudyCounts};
 pub use markdown::{Block, ListMarker, RichText, Span, Style};
 pub use media::{MAX_MEDIA_BYTES, Media, MediaId, MediaKind};
 pub use schedule::{Answer, Review, Schedule, Scheduler};
@@ -26,6 +26,10 @@ pub enum Error {
     NotFound,
     #[error("a deck cannot move into itself or one of its sub-decks")]
     DeckIntoItself,
+    #[error("unknown deck colour {0:?}")]
+    UnknownColor(String),
+    #[error("a deck's symbol is one emoji")]
+    SymbolTooLong,
     #[error("unknown media {0}")]
     UnknownMedia(String),
     #[error("not a media id: {0:?}")]

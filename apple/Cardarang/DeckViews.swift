@@ -60,6 +60,7 @@ private struct DeckRow: View {
     @State private var renaming = false
     @State private var name = ""
     @State private var confirmingDelete = false
+    @State private var styling = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -80,7 +81,8 @@ private struct DeckRow: View {
                     // ready, in a pill of the tint, so the one number there means "to study".
                     let cards = library.deckCardCounts[deck.id] ?? 0
                     let ready = library.deckOutlooks[deck.id]?.readyCount ?? 0
-                    HStack {
+                    HStack(spacing: 12) {
+                        DeckIcon(deck: deck, size: 34)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(deck.name)
                             Text(cards == 1 ? "1 card" : "\(cards) cards")
@@ -107,10 +109,14 @@ private struct DeckRow: View {
             DeckActions(library: library, deck: deck, rename: {
                 name = deck.name
                 renaming = true
-            }, delete: { confirmingDelete = true })
+            }, style: { styling = true }, delete: { confirmingDelete = true })
         }
         .swipeActions {
             Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+        }
+        .sheet(isPresented: $styling) {
+            DeckStyleSheet(library: library, deckID: deck.id)
+                .presentationDetents([.medium, .large])
         }
         .deleteConfirmation(deck, isPresented: $confirmingDelete) {
             Task { await library.deleteDeck(deck.id) }
@@ -124,6 +130,7 @@ struct DeckActions: View {
     let deck: Deck
     /// `nil` offers the system rename of an editable navigation title instead.
     let rename: (() -> Void)?
+    let style: () -> Void
     let delete: () -> Void
 
     var body: some View {
@@ -132,6 +139,7 @@ struct DeckActions: View {
         } else {
             RenameButton()
         }
+        Button("Colour and Symbol…", systemImage: "paintpalette", action: style)
         Button("Delete", systemImage: "trash", role: .destructive, action: delete)
     }
 }

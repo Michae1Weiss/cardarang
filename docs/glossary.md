@@ -11,6 +11,10 @@ The project's terms. Code uses the same words (snake case), so a term can be sea
 **medium** (`Media`, `MediaId`)
 : An image, audio or video file, named by the SHA-256 of its bytes and never changed.
 
+**deck colour**, **symbol**
+: How a deck is told apart (ADR 0013): a colour by name from the core's palette, derived from
+  the id until one is picked, and one emoji or nothing, which shows the name's first letter.
+
 **draft**
 : A card whose back has no text and no media yet: captured quickly, explained later. Not
   studied until it has a back.

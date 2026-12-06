@@ -187,6 +187,11 @@ final class Library {
         return id
     }
 
+    func setDeckStyle(_ id: String, color: String, symbol: String) async {
+        _ = await run { try $0.setDeckStyle(id: id, color: color, symbol: symbol, now: .current) }
+        await refresh()
+    }
+
     func renameDeck(_ id: String, to name: String) async {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
