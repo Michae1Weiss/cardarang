@@ -21,6 +21,8 @@ struct StudyButton: View {
                 .padding(.horizontal, 4)
             }
             .modifier(ProminentGlass())
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(count == 1 ? "Study 1 card (⌘↩)" : "Study \(count) cards (⌘↩)")
             .accessibilityLabel(count == 1 ? "Study 1 card" : "Study \(count) cards")
         }
     }

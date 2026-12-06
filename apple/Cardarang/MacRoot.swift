@@ -101,7 +101,8 @@ struct MacRoot: View {
         .toolbar {
             ToolbarItem {
                 Button("New Deck", systemImage: "plus") { naming = DeckNaming(deck: nil, name: "") }
-                    .help("New Deck")
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .help("New Deck (⇧⌘N)")
             }
         }
     }

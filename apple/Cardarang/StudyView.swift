@@ -54,6 +54,7 @@ struct StudyView: View {
         // screen would take a swipe right away from grading.
         .background(ContentSwipeBackBlocker())
         .toolbar {
+            #if os(iOS)
             ToolbarItem(placement: .principal) {
                 if let progress = session.progress {
                     Text("\(progress.index) of \(progress.total)")
@@ -62,11 +63,25 @@ struct StudyView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            #endif
             ToolbarItem(placement: .barTrailing) {
                 Button("Previous card", systemImage: "arrow.uturn.backward", action: back)
                     .disabled(!session.canGoBack || throwing)
+                    .help("Previous card (Delete)")
             }
         }
+        #if os(macOS)
+        // Under the title, as a Mac window says where it is; the iPhone's capsule in the bar
+        // looked like a button here.
+        .navigationSubtitle(session.progress.map { "\($0.index) of \($0.total)" } ?? "")
+        // No swipe with a mouse: what the keys do, as buttons under the card.
+        .safeAreaInset(edge: .bottom) {
+            if face != nil {
+                GradeBar(revealed: revealed, reveal: toggleReveal, grade: grade)
+                    .disabled(throwing)
+            }
+        }
+        #endif
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -235,5 +250,43 @@ private struct ContentSwipeBackBlocker: UIViewControllerRepresentable {
 /// The Mac has no back swipe on the content.
 private struct ContentSwipeBackBlocker: View {
     var body: some View { EmptyView() }
+}
+#endif
+
+#if os(macOS)
+/// The keys of a session as buttons, the Mac's way to grade without swiping: Show Answer first,
+/// then Forgot on the left and Knew on the right, where the arrow keys point.
+private struct GradeBar: View {
+    let revealed: Bool
+    let reveal: () -> Void
+    let grade: (Answer) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if revealed {
+                key("Forgot", hint: "←", tint: .red) { grade(.forgot) }
+                    .help("Forgot (Left Arrow)")
+                key("Knew", hint: "→", tint: .green) { grade(.knew) }
+                    .help("Knew (Right Arrow)")
+            } else {
+                key("Show Answer", hint: "Space", tint: .accentColor, action: reveal)
+                    .help("Show the answer (Space)")
+            }
+        }
+        .controlSize(.extraLarge)
+        .padding(.bottom, 20)
+    }
+
+    private func key(_ title: String, hint: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).fontWeight(.semibold)
+                Text(hint).font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 150)
+        }
+        .buttonStyle(.glass)
+        .tint(tint)
+    }
 }
 #endif

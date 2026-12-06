@@ -79,6 +79,7 @@ struct CardarangApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 760)
+        .commands { PasteCommands() }
         #endif
         .onChange(of: scenePhase) { old, phase in
             if phase == .background {

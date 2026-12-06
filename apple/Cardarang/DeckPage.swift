@@ -38,38 +38,11 @@ struct DeckPage: View {
 
     var body: some View {
         ScrollViewReader { scroller in
-            List {
-                Section {
-                    ForEach(slots) { slot in
-                        CardEditor(slot: slot, focus: $focus)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                                    .strokeBorder(.tint, lineWidth: 3)
-                                    .opacity(found == slot.id ? 1 : 0)
-                            }
-                            .readableWidth()
-                            .id(slot.id)
-                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            // No swipe to delete: in a session a swipe grades a card, so here the
-                            // same gesture would mean something else; deleting is in the menu.
-                            .contextMenu {
-                                if slot.card != nil {
-                                    Menu("Move to", systemImage: "folder") {
-                                        ForEach(library.decks.filter { $0.id != deckID }, id: \.id) { target in
-                                            Button(library.path(of: target)) { move(slot, to: target.id) }
-                                        }
-                                    }
-                                    Button("Delete", systemImage: "trash", role: .destructive) { delete(slot) }
-                                }
-                            }
-                    }
-                } header: {
-                    Text(cardsHeader)
-                }
-            }
+            cardsList
             .scrollDismissesKeyboard(.interactively)
+            #if os(macOS)
+            .onExitCommand { focus = nil }
+            #endif
             // From search: to the card, outlined until it has been seen.
             .onChange(of: slots.count) { before, _ in
                 guard before == 0, let card, let slot = slots.first(where: { $0.card?.id == card }) else { return }
@@ -107,6 +80,7 @@ struct DeckPage: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    #if os(iOS)
                     // While writing, the same place ends it, as in Notes.
                     if focus != nil {
                         Button("Done", systemImage: "checkmark") {
@@ -114,12 +88,12 @@ struct DeckPage: View {
                             endEditing()
                         }
                     } else {
-                        Button("New card", systemImage: "plus") {
-                            guard let blank = slots.last else { return }
-                            withAnimation { scroller.scrollTo(blank.id, anchor: .center) }
-                            focus = .front(blank.id)
-                        }
+                        newCard(scroller)
                     }
+                    #else
+                    // A Mac ends writing with a click elsewhere or Escape, so + stays.
+                    newCard(scroller)
+                    #endif
                 }
             }
         }
@@ -192,6 +166,78 @@ struct DeckPage: View {
             AppGroup.lastDeck = deckID
             Task { await library.refresh() }
         }
+    }
+
+    /// The cards, a List on the iPhone. On the Mac a plain column: a List there frames the whole
+    /// row while a card's menu is open, not the card.
+    @ViewBuilder
+    private var cardsList: some View {
+        #if os(macOS)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                Text(cardsHeader)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .readableWidth()
+                ForEach(slots) { slot in
+                    cardRow(slot)
+                }
+            }
+            .padding(20)
+        }
+        .background(Color.groupedBackground)
+        #else
+        List {
+            Section {
+                ForEach(slots) { slot in
+                    cardRow(slot)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            } header: {
+                Text(cardsHeader)
+            }
+        }
+        #endif
+    }
+
+    private func cardRow(_ slot: CardSlot) -> some View {
+        CardEditor(slot: slot, focus: $focus)
+            .overlay {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(.tint, lineWidth: 3)
+                    .opacity(found == slot.id ? 1 : 0)
+            }
+            // No swipe to delete: in a session a swipe grades a card, so here the
+            // same gesture would mean something else; deleting is in the menu.
+            .contextMenu {
+                if slot.card != nil {
+                    // Only with somewhere to move to.
+                    let others = library.decks.filter { $0.id != deckID }
+                    if !others.isEmpty {
+                        Menu("Move to", systemImage: "folder") {
+                            ForEach(others, id: \.id) { target in
+                                Button(target.name) { move(slot, to: target.id) }
+                            }
+                        }
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete(slot) }
+                }
+            }
+            // After the menu, so the menu belongs to the card and not to the width around it.
+            .readableWidth()
+            .id(slot.id)
+    }
+
+    private func newCard(_ scroller: ScrollViewProxy) -> some View {
+        Button("New card", systemImage: "plus") {
+            guard let blank = slots.last else { return }
+            withAnimation { scroller.scrollTo(blank.id, anchor: .center) }
+            focus = .front(blank.id)
+        }
+        .keyboardShortcut("n")
+        .help("New Card (⌘N)")
     }
 
     private func slot(for field: CardField?) -> (CardSlot, front: Bool)? {

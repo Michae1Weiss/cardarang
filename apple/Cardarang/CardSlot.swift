@@ -39,6 +39,16 @@ final class CardSlot: Identifiable {
         return back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && backMedia.isEmpty
     }
 
+    /// Adds a picture or sound, dropped or pasted, after a side's other media.
+    func attach(_ data: Data, front: Bool) async {
+        guard let id = await library.addMedia(data) else { return }
+        if front {
+            frontMedia.append(id)
+        } else {
+            backMedia.append(id)
+        }
+    }
+
     private func scheduleSave() {
         edits += 1
         let edit = edits
