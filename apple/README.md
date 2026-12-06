@@ -1,6 +1,7 @@
-# Cardarang for iPhone
+# Cardarang for iPhone and Mac
 
-The SwiftUI app over the Rust core ([ADR 0009](../docs/adr/0009-apple-apps.md)).
+The SwiftUI app over the Rust core ([ADR 0009](../docs/adr/0009-apple-apps.md)), and the same
+code as a Mac app ([ADR 0012](../docs/adr/0012-mac-app-from-the-same-views.md)).
 `build-core.sh` builds `crates/cardarang-ffi` into `build/core/CardarangCore.xcframework` and
 generates its Swift bindings into `build/core/swift`; the app calls the core only through those.
 
@@ -47,7 +48,15 @@ xcrun simctl launch booted my.w84.Cardarang
 xcodebuild -project Cardarang.xcodeproj -scheme Cardarang -derivedDataPath build \
   -destination 'platform=iOS,id=UDID' -allowProvisioningUpdates build
 xcrun devicectl device install app --device UDID build/Build/Products/Debug-iphoneos/Cardarang.app
+
+# Mac
+xcodebuild -project Cardarang.xcodeproj -scheme CardarangMac -derivedDataPath build \
+  -destination 'platform=macOS' build
+open build/Build/Products/Debug/Cardarang.app
 ```
+
+The debug switches below work on the Mac through `open -n --env NAME=value …`; there
+`CARDARANG_OPEN` picks the sidebar item (`progress`, `trash`, `deck:<name>`, else Study).
 
 Or open `Cardarang.xcodeproj` in Xcode and press Run.
 
@@ -58,6 +67,7 @@ Or open `Cardarang.xcodeproj` in Xcode and press Run.
 | `Cardarang` | the app (`Cardarang/`) |
 | `CardarangShare` | the share extension: shared text becomes a draft's front (`CardarangShare/`) |
 | `CardarangControls` | the "New Draft" control for the lock screen and Control Center, which opens the app's capture sheet (`CardarangControls/`) |
+| `CardarangMac` | the Mac app from `Cardarang/`: `MacRoot.swift` is its window, `Platform.swift` what differs below the views |
 
 `Shared/` holds what the app and the extensions share: the App Group, the last deck used (App
 Group `UserDefaults`, key `lastDeck`), the capture form and the "New Draft" intent. "Add Draft"

@@ -10,7 +10,9 @@ struct TrashPage: View {
     @State private var cards: [Card] = []
     @State private var loaded = false
     @State private var selection: Set<String> = []
+    #if os(iOS)
     @State private var editMode: EditMode = .inactive
+    #endif
 
     /// How far back the page reaches; older deletions are kept but not offered.
     nonisolated static let days = 30
@@ -34,7 +36,9 @@ struct TrashPage: View {
                 }
             }
         }
+        #if os(iOS)
         .environment(\.editMode, $editMode)
+        #endif
         .overlay {
             if loaded && cards.isEmpty {
                 ContentUnavailableView("No Deleted Cards", systemImage: "trash",
@@ -42,8 +46,20 @@ struct TrashPage: View {
             }
         }
         .navigationTitle("Recently Deleted")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar {
+            #if os(macOS)
+            // On the Mac rows are picked with a click, Shift and Command, as in Finder.
+            if !cards.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    if selection.isEmpty {
+                        Button("Restore All") { restore(Set(cards.map(\.id))) }
+                    } else {
+                        Button("Restore \(selection.count)") { restore(selection) }
+                    }
+                }
+            }
+            #else
             if !cards.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Button(editMode.isEditing ? "Done" : "Select") {
@@ -64,6 +80,7 @@ struct TrashPage: View {
                     }
                 }
             }
+            #endif
         }
         .task { await load() }
     }
@@ -80,7 +97,9 @@ struct TrashPage: View {
         withAnimation {
             cards.removeAll { ids.contains($0.id) }
             selection = []
+            #if os(iOS)
             if cards.isEmpty { editMode = .inactive }
+            #endif
         }
         Task {
             _ = await library.run { collection in

@@ -70,6 +70,8 @@ struct ProgressPage: View {
                                 opens: false) { EmptyView() }
                     StagesCard(stages: progress.stages)
                 }
+                #if os(iOS)
+                // The Mac has it in the sidebar.
                 NavigationLink(value: Route.trash) {
                     HStack(spacing: 12) {
                         Image(systemName: "trash").foregroundStyle(.secondary)
@@ -83,14 +85,15 @@ struct ProgressPage: View {
                     .card()
                 }
                 .padding(.top, 12)
+                #endif
             }
             .buttonStyle(CardPress())
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.groupedBackground)
         .navigationTitle("Progress")
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .inlineLargeTitle()
         .task {
             await library.refresh()
             progress = await library.progress()
@@ -140,7 +143,7 @@ private struct StagesCard: View {
 
     var body: some View {
         let parts: [(name: String, count: UInt32, color: Color)] = [
-            ("Known", stages.known, .green), ("Learning", stages.learning, .orange), ("New", stages.new, Color(.systemGray3)),
+            ("Known", stages.known, .green), ("Learning", stages.learning, .orange), ("New", stages.new, Color.newGray),
         ]
         let total = parts.reduce(0) { $0 + $1.count }
         VStack(alignment: .leading, spacing: 14) {
@@ -198,7 +201,7 @@ private struct MiniBars: View {
         HStack(alignment: .bottom, spacing: 4) {
             ForEach(Array(values.enumerated()), id: \.offset) { _, value in
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(value > 0 ? AnyShapeStyle(color.gradient) : AnyShapeStyle(Color(.systemGray5)))
+                    .fill(value > 0 ? AnyShapeStyle(color.gradient) : AnyShapeStyle(Color.emptyFill))
                     .frame(height: max(4, 34 * value / top))
             }
         }
@@ -227,7 +230,7 @@ extension View {
     fileprivate func card() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24, style: .continuous))
+            .background(Color.groupedSurface, in: .rect(cornerRadius: 24, style: .continuous))
             .contentShape(.rect(cornerRadius: 24, style: .continuous))
     }
 }

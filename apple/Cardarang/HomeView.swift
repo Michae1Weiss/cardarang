@@ -45,10 +45,10 @@ struct HomeView: View {
         .scrollDismissesKeyboard(.interactively)
         // Grey with or without rows; a list without any is white.
         .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.groupedBackground)
         .navigationTitle("Decks")
         // Large, yet in the row of the buttons, as Photos and Reminders: no line of its own.
-        .toolbarTitleDisplayMode(.inlineLarge)
+        .inlineLargeTitle()
         .safeAreaInset(edge: .bottom) {
             if searching {
                 SearchBar(query: $query, focused: $searchFocused) {
@@ -61,10 +61,9 @@ struct HomeView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .toolbar(searching ? .hidden : .automatic, for: .navigationBar)
         // The study button's bar too: hidden, not just empty, or it kept its height under the
         // search bar, which floated above it whenever the keyboard was down.
-        .toolbar(searching ? .hidden : .automatic, for: .bottomBar)
+        .barsHidden(searching)
         .toolbar {
             HomeToolbar(library: library, path: $path, creating: $creating, searching: searching) {
                 withAnimation(.snappy) { searching = true }
@@ -110,17 +109,19 @@ private struct HomeToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
             // Search and Progress share a capsule, + has its own, as Reminders groups its bar.
-            ToolbarItem(placement: .topBarTrailing) { searchButton }
-            ToolbarItem(placement: .topBarTrailing) { progress }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            ToolbarItem(placement: .topBarTrailing) { newDeck }
+            ToolbarItem(placement: .barTrailing) { searchButton }
+            ToolbarItem(placement: .barTrailing) { progress }
+            ToolbarSpacer(.fixed, placement: .barTrailing)
+            ToolbarItem(placement: .barTrailing) { newDeck }
+            #if os(iOS)
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { study }
+            #endif
+            ToolbarItem(placement: .mainAction) { study }
         } else {
             ToolbarItem(placement: .primaryAction) { searchButton }
             ToolbarItem(placement: .primaryAction) { progress }
             ToolbarItem(placement: .primaryAction) { newDeck }
-            ToolbarItem(placement: .bottomBar) { study }
+            ToolbarItem(placement: .mainAction) { study }
         }
     }
 

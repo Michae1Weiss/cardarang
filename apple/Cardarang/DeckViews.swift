@@ -174,8 +174,4 @@ private struct NewDeckRow: View {
     }
 }
 
-/// Ends typing anywhere: what a Done button does in the navigation bar.
-@MainActor
-func endEditing() {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-}
+

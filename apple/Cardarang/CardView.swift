@@ -43,7 +43,7 @@ struct CardView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.groupedSurface)
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         )
         .overlay(alignment: .top) {
@@ -98,6 +98,11 @@ private struct StickyNote: View {
     let peeled: Bool
 
     private static let paper = Color(red: 0.98, green: 0.91, blue: 0.63)
+    #if os(macOS)
+    private static let peelHint = "click or press Space to peel off"
+    #else
+    private static let peelHint = "tap to peel off"
+    #endif
     private static let ink = Color(red: 0.48, green: 0.41, blue: 0.17)
 
     var body: some View {
@@ -105,7 +110,7 @@ private struct StickyNote: View {
             .fill(Self.paper)
             .shadow(color: .black.opacity(0.18), radius: 3, x: 1, y: 2)
             .overlay {
-                Text("tap to peel off")
+                Text(Self.peelHint)
                     .font(.footnote)
                     .foregroundStyle(Self.ink)
             }

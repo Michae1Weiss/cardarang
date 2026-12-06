@@ -25,8 +25,8 @@ struct StudyView: View {
 
     /// A drag past this fraction of the width grades the card when released.
     private let throwFraction: CGFloat = 0.35
-    private let tick = UIImpactFeedbackGenerator(style: .medium)
-    private let thud = UIImpactFeedbackGenerator(style: .heavy)
+    private let tick = Haptic(heavy: false)
+    private let thud = Haptic(heavy: true)
     private let cardWidth: CGFloat = 620
 
     init(library: Library, scope: String?) {
@@ -48,8 +48,8 @@ struct StudyView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
-        .background(Color(.systemGroupedBackground))
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Color.groupedBackground)
+        .inlineTitle()
         // The back button and the edge swipe stay; the back swipe iOS 26 starts anywhere on the
         // screen would take a swipe right away from grading.
         .background(ContentSwipeBackBlocker())
@@ -62,7 +62,7 @@ struct StudyView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .barTrailing) {
                 Button("Previous card", systemImage: "arrow.uturn.backward", action: back)
                     .disabled(!session.canGoBack || throwing)
             }
@@ -138,7 +138,7 @@ struct StudyView: View {
                 let past = abs(offset.width) > width * throwFraction
                 if past != armed {
                     armed = past
-                    if past { tick.impactOccurred() } else { tick.prepare() }
+                    if past { tick.play() } else { tick.prepare() }
                 }
             }
             .onEnded { value in
@@ -169,7 +169,7 @@ struct StudyView: View {
         guard face != nil, !throwing else { return }
         throwing = true
         revealNext = false
-        thud.impactOccurred()
+        thud.play()
         // Stored while the card flies out; the next card is shown once both are done.
         let stored = Task { await session.grade(answer) }
         let direction: CGFloat = answer == .knew ? 1 : -1
@@ -208,6 +208,7 @@ struct StudyView: View {
 
 /// While its view is on screen, turns off the navigation stack's back swipe that starts anywhere
 /// on the content (iOS 26); the swipe from the edge is a separate gesture and stays.
+#if os(iOS)
 private struct ContentSwipeBackBlocker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
@@ -230,3 +231,9 @@ private struct ContentSwipeBackBlocker: UIViewControllerRepresentable {
         }
     }
 }
+#else
+/// The Mac has no back swipe on the content.
+private struct ContentSwipeBackBlocker: View {
+    var body: some View { EmptyView() }
+}
+#endif

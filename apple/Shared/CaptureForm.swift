@@ -49,7 +49,9 @@ struct CaptureForm: View {
                 }
             }
             .navigationTitle("New Draft")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel, action: cancel)

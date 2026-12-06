@@ -1,0 +1,169 @@
+// The Mac window, laid out as Reminders and Notes on the Mac: a sidebar with Study, Progress,
+// every deck with what it has ready, and Recently Deleted; the chosen one on the right, with its
+// own navigation for sessions and a measure's page. Search sits in the sidebar's toolbar and
+// shows matching cards on the right. The pages are the iPhone's (ADR 0012).
+
+#if os(macOS)
+import SwiftUI
+
+/// What the sidebar shows on the right.
+enum SidebarItem: Hashable {
+    case study, progress, trash
+    case deck(String)
+}
+
+struct MacRoot: View {
+    let library: Library
+    @State private var selection: SidebarItem? = Debug.openSidebar
+    @State private var path: [Route] = []
+    /// The card a search result opens its deck at.
+    @State private var foundCard: String?
+    @State private var query = ""
+    @State private var cards: [Card] = []
+    @State private var naming: DeckNaming?
+    @State private var deleting: Deck?
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+        } detail: {
+            NavigationStack(path: $path) {
+                detail
+                    .navigationDestination(for: Route.self) {
+                        RouteDestination(route: $0, library: library, path: $path)
+                    }
+            }
+        }
+        .searchable(text: $query, placement: .sidebar, prompt: "Search Cards")
+        .onChange(of: query) { _, text in
+            // Loaded as a search starts, so it has the cards written since the last one.
+            if text.isEmpty { cards = [] } else if cards.isEmpty { Task { await loadCards() } }
+        }
+        .onChange(of: selection) {
+            path = []
+            if case .deck = selection {} else { foundCard = nil }
+        }
+        .alert(naming?.title ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("Deck name", text: Binding(get: { naming?.name ?? "" }, set: { naming?.name = $0 }))
+            Button("Cancel", role: .cancel) { naming = nil }
+            Button(naming?.deck == nil ? "Create" : "Rename") { finishNaming() }
+        }
+        .confirmationDialog("Delete “\(deleting?.name ?? "")”?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete deck and its cards", role: .destructive) {
+                guard let deck = deleting else { return }
+                if selection == .deck(deck.id) { selection = .study }
+                Task { await library.deleteDeck(deck.id) }
+            }
+        } message: {
+            Text("All its cards are deleted too.")
+        }
+        .onAppear { Task { await library.refresh() } }
+        .task(id: library.decks.count) {
+            // CARDARANG_OPEN=deck:<name> once the decks are known.
+            if let name = Debug.openDeck, case .study? = selection,
+               let deck = library.decks.first(where: { $0.name == name }) {
+                selection = .deck(deck.id)
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        List(selection: $selection) {
+            Section {
+                Label("Study", systemImage: "play.fill")
+                    .badge(library.outlook?.readyCount ?? 0)
+                    .tag(SidebarItem.study)
+                Label("Progress", systemImage: "chart.bar.xaxis")
+                    .tag(SidebarItem.progress)
+            }
+            Section("Decks") {
+                ForEach(library.decks, id: \.id) { deck in
+                    Label(deck.name, systemImage: "rectangle.stack")
+                        .badge(library.deckOutlooks[deck.id]?.readyCount ?? 0)
+                        .tag(SidebarItem.deck(deck.id))
+                        .contextMenu {
+                            Button("Rename…", systemImage: "pencil") {
+                                naming = DeckNaming(deck: deck.id, name: deck.name)
+                            }
+                            Button("Delete…", systemImage: "trash", role: .destructive) { deleting = deck }
+                        }
+                }
+            }
+            Section {
+                Label("Recently Deleted", systemImage: "trash")
+                    .badge(library.deletedCount)
+                    .tag(SidebarItem.trash)
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+        .toolbar {
+            ToolbarItem {
+                Button("New Deck", systemImage: "plus") { naming = DeckNaming(deck: nil, name: "") }
+                    .help("New Deck")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            let results = SearchResults.matches(query, in: cards)
+            List {
+                SearchResults(library: library, results: results) { card in
+                    foundCard = card.id
+                    selection = .deck(card.deck)
+                    query = ""
+                }
+            }
+            .overlay {
+                if results.isEmpty { ContentUnavailableView.search(text: query) }
+            }
+            .navigationTitle("Search")
+        } else {
+            switch selection {
+            case .study, nil:
+                StudyView(library: library, scope: nil)
+                    .navigationTitle("Study")
+            case .progress:
+                ProgressPage(library: library)
+            case .trash:
+                TrashPage(library: library)
+            case let .deck(id):
+                DeckPage(library: library, deckID: id, card: foundCard, path: $path)
+                    .id("\(id)/\(foundCard ?? "")")
+            }
+        }
+    }
+
+    private func finishNaming() {
+        guard let naming else { return }
+        self.naming = nil
+        Task {
+            if let id = naming.deck {
+                await library.renameDeck(id, to: naming.name)
+            } else if let id = await library.createDeck(naming.name) {
+                selection = .deck(id)
+            }
+        }
+    }
+
+    private func loadCards() async {
+        let decks = library.decks.map(\.id)
+        if let all = await library.run({ collection in
+            try decks.flatMap { try collection.cardsInDeck(deck: $0) }
+        }) {
+            cards = all
+        }
+    }
+}
+
+/// A deck being named in the alert: `deck` is `nil` for a new one.
+private struct DeckNaming {
+    let deck: String?
+    var name: String
+
+    var title: String { deck == nil ? "New Deck" : "Rename Deck" }
+}
+#endif

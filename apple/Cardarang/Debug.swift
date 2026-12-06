@@ -33,6 +33,16 @@ enum Debug {
         default: []
         }
     }()
+    #if os(macOS)
+    /// On the Mac, the sidebar item `CARDARANG_OPEN` names: `progress`, `trash`, else Study.
+    static let openSidebar: SidebarItem? = {
+        switch environment["CARDARANG_OPEN"] {
+        case "progress": .progress
+        case "trash": .trash
+        default: .study
+        }
+    }()
+    #endif
     /// `CARDARANG_OPEN=deck:<name>` starts on that deck's page.
     static let openDeck = environment["CARDARANG_OPEN"].flatMap { open in
         open.hasPrefix("deck:") ? String(open.dropFirst(5)) : nil

@@ -37,7 +37,7 @@ struct CardEditor: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.groupedSurface)
         )
         .overlay { outline }
         .overlay(alignment: .topTrailing) {
@@ -58,7 +58,7 @@ struct CardEditor: View {
     private var outline: some View {
         if slot.isDraft || slot.card == nil {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(slot.isDraft ? Color.orange : Color(.separator),
+                .strokeBorder(slot.isDraft ? Color.orange : Color.hairline,
                               style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
         }
     }
@@ -85,8 +85,7 @@ private struct SideEditor: View {
                     .font(font)
                     .multilineTextAlignment(.leading)
                     // Cards mix German and English; corrections in either language spoil the other.
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                    .plainTyping()
                     .focused(focus, equals: field)
                     .opacity(editing ? 1 : 0)
                 if !editing {

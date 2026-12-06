@@ -4,7 +4,13 @@
 import AVKit
 import ImageIO
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+typealias PlatformImage = UIImage
+#else
+import AppKit
+typealias PlatformImage = NSImage
+#endif
 
 struct MediaList: View {
     let ids: [String]
@@ -54,7 +60,7 @@ private let pictureHeight: CGFloat = 240
 
 private struct PictureView: View {
     let file: MediaFile
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         let width = CGFloat(file.media.width ?? 4)
@@ -70,6 +76,12 @@ private struct PictureView: View {
             }
     }
 
+    #if os(macOS)
+    /// The picture; an animated one plays in the image view as it is.
+    private nonisolated static func decode(_ url: URL) -> PlatformImage? {
+        NSImage(contentsOf: url)
+    }
+    #else
     /// Every frame of a GIF or animated WebP, else the one picture.
     private nonisolated static func decode(_ url: URL) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -89,8 +101,30 @@ private struct PictureView: View {
         }
         return UIImage.animatedImage(with: frames, duration: duration)
     }
+    #endif
 }
 
+#if os(macOS)
+/// An NSImageView, which plays an animated GIF by itself.
+private struct AnimatedImage: NSViewRepresentable {
+    let image: NSImage?
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.imageScaling = .scaleProportionallyUpOrDown
+        view.animates = true
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentHuggingPriority(.defaultLow, for: .vertical)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        view.image = image
+    }
+}
+#else
 /// A UIImageView, the one image view that plays an animated UIImage.
 private struct AnimatedImage: UIViewRepresentable {
     let image: UIImage?
@@ -113,6 +147,7 @@ private struct AnimatedImage: UIViewRepresentable {
         view.backgroundColor = image == nil ? .tertiarySystemFill : .clear
     }
 }
+#endif
 
 /// Plays the sound from the start, or stops it.
 private struct SoundButton: View {
@@ -148,8 +183,10 @@ private struct SoundButton: View {
 
     private func play() {
         guard let player else { return }
+        #if os(iOS)
         // Heard with the ring switch on silent, as a sound the learner asked for.
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        #endif
         player.currentTime = 0
         player.play()
         playing = true

@@ -74,10 +74,12 @@ struct MeasurePage: View {
             }
         }
         // The periods right under the bar and the chart right under them, as in Health.
+        #if os(iOS)
         .listSectionSpacing(12)
+        #endif
         .contentMargins(.top, 4, for: .scrollContent)
         .navigationTitle(measure.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .task { progress = await library.progress() }
     }
 

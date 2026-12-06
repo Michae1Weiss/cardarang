@@ -42,14 +42,24 @@ struct CardarangApp: App {
     @State private var capture = CaptureRequest.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    /// The iPhone's stack from home; the Mac's sidebar and pages (ADR 0012).
+    @ViewBuilder
+    private var root: some View {
+        #if os(macOS)
+        MacRoot(library: library)
+        #else
+        NavigationStack(path: $path) {
+            HomeView(library: library, path: $path)
+                .navigationDestination(for: Route.self) {
+                    RouteDestination(route: $0, library: library, path: $path)
+                }
+        }
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            NavigationStack(path: $path) {
-                HomeView(library: library, path: $path)
-                    .navigationDestination(for: Route.self) {
-                        RouteDestination(route: $0, library: library, path: $path)
-                    }
-            }
+            root
             .environment(library)
             .sheet(isPresented: $capture.pending) {
                 CaptureForm(decks: DeckChoice.all(library.decks), save: { front, deck in
@@ -67,6 +77,9 @@ struct CardarangApp: App {
                 }
             }
         }
+        #if os(macOS)
+        .defaultSize(width: 1100, height: 760)
+        #endif
         .onChange(of: scenePhase) { old, phase in
             if phase == .background {
                 library.enterBackground()

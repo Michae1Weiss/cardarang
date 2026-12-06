@@ -1,24 +1,31 @@
 // Bytes from Photos or Files made into a medium the core accepts (ADR 0007): PNG, JPEG, GIF,
 // WebP, MP3, M4A and MP4 as they are; any other picture (an iPhone photo's HEIC) as a JPEG.
 
-import UIKit
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 enum MediaImport {
     /// The longest side of a converted photo: sharp on a card, a fraction of the original size.
     static let longestSide: CGFloat = 2048
 
-    /// `nil` when the bytes are neither an accepted format nor a picture iOS can read.
+    /// `nil` when the bytes are neither an accepted format nor a picture the system can read.
+    /// ImageIO rather than UIImage, so the iPhone and the Mac convert alike.
     static func prepared(_ data: Data) -> Data? {
         if accepted(data) { return data }
-        guard let image = UIImage(data: data) else { return nil }
-        let scale = min(1, longestSide / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return resized.jpegData(compressionQuality: 0.85)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: longestSide,
+              ] as CFDictionary)
+        else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
     }
 
     /// The formats the core recognises by their first bytes.

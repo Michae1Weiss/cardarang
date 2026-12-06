@@ -47,6 +47,7 @@ struct DeckPage: View {
                                     .strokeBorder(.tint, lineWidth: 3)
                                     .opacity(found == slot.id ? 1 : 0)
                             }
+                            .readableWidth()
                             .id(slot.id)
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                             .listRowBackground(Color.clear)
@@ -140,7 +141,7 @@ struct DeckPage: View {
         }
         .animation(.snappy, value: deleted?.id)
         .navigationTitle($title)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbarRole(.editor)
         .toolbarTitleMenu {
             if let deck = library.deck(deckID) {

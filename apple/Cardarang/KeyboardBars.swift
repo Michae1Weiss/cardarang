@@ -19,8 +19,7 @@ struct SearchBar: View {
                     .focused(focused)
                     .submitLabel(.search)
                     // Fronts and backs mix German and English.
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                    .plainTyping()
                 if !query.isEmpty {
                     Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
                         .labelStyle(.iconOnly)

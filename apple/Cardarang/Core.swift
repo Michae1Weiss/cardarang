@@ -4,7 +4,9 @@
 // Rules: docs/adr/0009-apple-apps.md
 
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 actor Core {
     private let path: String
@@ -232,11 +234,15 @@ final class Library {
     /// Closes the collection before iOS suspends the app, within a background task.
     func enterBackground() {
         guard let core else { return }
+        #if os(iOS)
         let task = UIApplication.shared.beginBackgroundTask(withName: "Close the collection")
         Task {
             await core.suspend()
             UIApplication.shared.endBackgroundTask(task)
         }
+        #else
+        Task { await core.suspend() }
+        #endif
     }
 
     func enterForeground() {

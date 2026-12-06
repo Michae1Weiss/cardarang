@@ -51,7 +51,7 @@ struct MarkdownText: View {
                 .monospaced()
                 .multilineTextAlignment(.leading)
                 .padding(8)
-                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
+                .background(Color.quietFill, in: .rect(cornerRadius: 8))
         }
     }
 

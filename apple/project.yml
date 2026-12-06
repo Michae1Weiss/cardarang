@@ -3,6 +3,8 @@ options:
   bundleIdPrefix: my.w84
   deploymentTarget:
     iOS: "18.0"
+    # Liquid Glass and the toolbar of macOS 26, which the shared views use unguarded on the Mac.
+    macOS: "26.0"
   createIntermediateGroups: true
   # The XCFramework must exist before Xcode plans a build, so a clean clone builds it here.
   preGenCommand: ./build-core.sh
@@ -56,6 +58,31 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  # The same app on the Mac, from the same views (ADR 0012); no extensions yet.
+  CardarangMac:
+    type: application
+    platform: macOS
+    sources:
+      - Cardarang
+      - path: Shared/AppGroup.swift
+      - path: Shared/CaptureForm.swift
+      - path: Shared/CaptureIntent.swift
+      - path: build/core/swift/CardarangCore.swift
+        group: Core
+    dependencies:
+      - target: CardarangCore
+      - framework: build/core/CardarangCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: my.w84.Cardarang
+        PRODUCT_NAME: Cardarang
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Cardarang
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
   # Text shared from any app becomes a draft's front (issue #5).
   CardarangShare:
     type: app-extension
@@ -129,6 +156,17 @@ schemes:
       preActions:
         - script: '"$PROJECT_DIR/build-core.sh"'
           settingsTarget: Cardarang
+    run:
+      config: Debug
+    archive:
+      config: Release
+  CardarangMac:
+    build:
+      targets:
+        CardarangMac: all
+      preActions:
+        - script: '"$PROJECT_DIR/build-core.sh"'
+          settingsTarget: CardarangMac
     run:
       config: Debug
     archive:
