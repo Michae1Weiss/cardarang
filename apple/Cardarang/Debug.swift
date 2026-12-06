@@ -2,7 +2,10 @@
 // In the simulator: `SIMCTL_CHILD_CARDARANG_OPEN=study xcrun simctl launch …`; on the iPhone:
 // `xcrun devicectl device process launch --environment-variables '{"CARDARANG_SEED":"1"}' …`.
 
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 enum Debug {
     #if DEBUG
@@ -87,6 +90,7 @@ enum Debug {
     /// then one skipped, about one answer in eight Forgot.
     static func seedHistory(_ collection: CardCollection) throws {
         let now = Now.current
+        try seedPictures(collection, now: now)
         let day: Int64 = 86_400_000
         let start = Now(ms: now.ms - 49 * day, utcOffsetSecs: now.utcOffsetSecs)
         let words = try collection.createDeck(name: "Words", parent: nil, now: start)
@@ -118,5 +122,31 @@ enum Debug {
                 time = Now(ms: time.ms + 20_000, utcOffsetSecs: time.utcOffsetSecs)
             }
         }
+    }
+
+    /// A deck of cards with a tall, a wide and a small picture, for checking how pictures sit.
+    private static func seedPictures(_ collection: CardCollection, now: Now) throws {
+        let deck = try collection.createDeck(name: "Bilder", parent: nil, now: now)
+        for (front, width, height) in [("das Hochformat", 1170, 2532), ("das Querformat", 2400, 800),
+                                       ("das kleine Bild", 160, 120)] {
+            let id = try collection.addMedia(bytes: picture(width: width, height: height), now: now)
+            _ = try collection.addCard(deck: deck, front: Side(text: front, media: []),
+                                       back: Side(text: "\(width) × \(height)", media: [id]), now: now)
+        }
+    }
+
+    /// A PNG of the given size: a diagonal gradient, so its edges and corners show.
+    private static func picture(width: Int, height: Int) -> Data {
+        let space = CGColorSpaceCreateDeviceRGB()
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let colors = [CGColor(red: 0.2, green: 0.5, blue: 0.9, alpha: 1), CGColor(red: 0.9, green: 0.4, blue: 0.3, alpha: 1)]
+        let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: [0, 1])!
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
+        let output = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        return output as Data
     }
 }

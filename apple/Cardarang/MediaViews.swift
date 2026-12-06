@@ -58,22 +58,43 @@ private struct MediaView: View {
 /// At most this tall, so a portrait photo leaves room for the text.
 private let pictureHeight: CGFloat = 240
 
+/// A picture as Notes and Messages show one: its own shape, never cut; at most its own size in
+/// points, so a small screenshot is not blown up; at most the width there is and
+/// `pictureHeight`, a tall one getting narrower rather than cropped. The corners round the
+/// picture itself: rounding a frame wider than the picture left its right corners square.
 private struct PictureView: View {
     let file: MediaFile
     @State private var image: PlatformImage?
+    @State private var available: CGFloat = 0
 
     var body: some View {
-        let width = CGFloat(file.media.width ?? 4)
-        let height = CGFloat(file.media.height ?? 3)
-        AnimatedImage(image: image)
-            .aspectRatio(width / max(height, 1), contentMode: .fit)
-            .frame(maxWidth: min(width, .infinity), maxHeight: min(height, pictureHeight), alignment: .leading)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+        let size = shown(in: available)
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: size.height)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+            .overlay(alignment: .leading) {
+                AnimatedImage(image: image)
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            }
+            .accessibilityElement()
             .accessibilityLabel("Picture")
             .task(id: file.url) {
                 let url = file.url
                 image = await Task.detached { Self.decode(url) }.value
             }
+    }
+
+    /// The size the picture takes, given the width there is.
+    private func shown(in width: CGFloat) -> CGSize {
+        // Two pixels a point, as a Mac screenshot: the same size on every screen, so a card looks
+        // alike on iPhone and Mac. The import drops the file's own resolution, if it had one.
+        let natural = CGSize(width: CGFloat(file.media.width ?? 800) / 2,
+                             height: CGFloat(file.media.height ?? 600) / 2)
+        guard natural.width > 0, natural.height > 0, width > 0 else { return CGSize(width: 0, height: 0) }
+        let scale = min(1, width / natural.width, pictureHeight / natural.height)
+        return CGSize(width: (natural.width * scale).rounded(), height: (natural.height * scale).rounded())
     }
 
     #if os(macOS)
