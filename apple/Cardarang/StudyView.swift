@@ -116,7 +116,7 @@ struct StudyView: View {
         return ZStack {
             if let next = below {
                 // Drawn as it will be shown, so replacing the thrown card with it changes nothing.
-                CardView(card: next.card, revealed: next.answer != nil, answer: next.answer, pull: 0)
+                CardView(card: next.card, revealed: next.answer != nil, answer: next.answer)
                     .frame(maxWidth: cardWidth)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)
@@ -125,7 +125,16 @@ struct StudyView: View {
                     .accessibilityHidden(true)
             }
 
-            CardView(card: face.card, revealed: revealed, answer: face.answer, pull: offset.width / (width * throwFraction))
+            if offset.width != 0 {
+                GradeReveal(offset: offset.width, armed: abs(offset.width) > width * throwFraction)
+                    .frame(maxWidth: cardWidth)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+
+            CardView(card: face.card, revealed: revealed, answer: face.answer)
                 .frame(maxWidth: cardWidth)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -252,6 +261,36 @@ private struct ContentSwipeBackBlocker: View {
     var body: some View { EmptyView() }
 }
 #endif
+
+/// What a drag uncovers behind the card, as Mail's swipe actions: green with a check where a
+/// card heading for Knew leaves, orange with a loop for Forgot. The sign grows once letting go
+/// would grade.
+private struct GradeReveal: View {
+    let offset: CGFloat
+    let armed: Bool
+
+    var body: some View {
+        let answer: Answer = offset > 0 ? .knew : .forgot
+        let edge: Alignment = offset > 0 ? .leading : .trailing
+        let shown = abs(offset)
+        GeometryReader { proxy in
+            // Reaching under the card, so its round corner meets the colour.
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(answer.tint)
+                .frame(width: min(shown + 28, proxy.size.width))
+                .overlay(alignment: edge) {
+                    Image(systemName: answer.symbol)
+                        .font(.title.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .scaleEffect(armed ? 1.15 : 0.85)
+                        .opacity(min(shown / 56, 1))
+                        .frame(width: min(shown, proxy.size.width))
+                        .animation(.spring(duration: 0.3, bounce: 0.45), value: armed)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge)
+        }
+    }
+}
 
 /// A line of hints under the card, as keycaps on a Mac: Forgot at the left and Knew at the right,
 /// where the arrow keys and the swipes point, uncovering in between. Grading works before

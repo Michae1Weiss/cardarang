@@ -9,8 +9,6 @@ struct CardView: View {
     let revealed: Bool
     /// The grade given before, shown on a card seen again after going back.
     var answer: Answer? = nil
-    /// How far the card is dragged toward a grade: -1 is the Forgot threshold, 1 the Knew one.
-    let pull: Double
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,7 +40,6 @@ struct CardView: View {
         .overlay(alignment: .topTrailing) {
             if let answer { mark(answer) }
         }
-        .overlay { watermark }
         .animation(.easeOut(duration: 0.22), value: revealed)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(revealed ? "\(front), \(back)" : front)
@@ -60,27 +57,13 @@ struct CardView: View {
             .foregroundStyle(answer.tint)
             .padding(16)
     }
-
-    /// A large faint sign in the middle of the card, coming in only on the side it is dragged
-    /// toward, so a card swinging back through the middle never shows both.
-    private var watermark: some View {
-        let strength = min(abs(pull), 1)
-        let answer: Answer = pull >= 0 ? .knew : .forgot
-        return Image(systemName: answer.symbol)
-            .font(.system(size: 120, weight: .semibold))
-            .foregroundStyle(answer.tint)
-            .opacity(0.45 * strength)
-            .scaleEffect(0.8 + 0.2 * strength)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
 }
 
 extension Answer {
     /// A check for knew, a loop for forgot: the card comes round again.
     var symbol: String { self == .knew ? "checkmark" : "arrow.counterclockwise" }
-    /// Calm colours, not a traffic light.
-    var tint: Color { self == .knew ? .teal : .pink }
+    /// As Mail's swipe actions: green, and orange rather than a warning red.
+    var tint: Color { self == .knew ? .green : .orange }
 }
 
 /// A side as it is studied: its text and pictures in the order the core gives (ADR 0015).
