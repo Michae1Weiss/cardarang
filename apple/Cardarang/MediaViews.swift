@@ -126,6 +126,8 @@ private struct PictureView: View {
                     PictureBar(width: width, shown: size.width, limit: available,
                                aspect: aspect, canCrop: !file.isAnimatable,
                                crop: { cropping = .unit },
+                               canMoveUp: edits.canMove(id, true), canMoveDown: edits.canMove(id, false),
+                               move: { up in _ = edits.move(id, up) },
                                setWidth: { edits.setWidth(id, $0) },
                                remove: { edits.remove(id) })
                 }

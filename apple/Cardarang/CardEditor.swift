@@ -1,14 +1,39 @@
 // A card on a deck page, edited in place (PRODUCT.md, principle 6). Shaped like the card in a
-// session: at least square, the front at the top, the back below it, uncovered. A side shows its
-// Markdown until tapped, then its text; its media follow, each removed from its context menu.
+// session: at least square, the front at the top, the back below it, uncovered. A side is its
+// text and pictures in turn (ADR 0015); each text shows its Markdown until tapped, then the text,
+// and while a side is edited an empty line between two pictures takes text too.
 
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Which side of which slot has the keyboard; the deck page moves it with + and ends it with Done.
+/// Which text of which side of which slot has the keyboard: `gap` counts the pictures above it.
+/// The deck page moves it with + and ends it with Done.
 enum CardField: Hashable {
-    case front(UUID)
-    case back(UUID)
+    case front(UUID, gap: Int = 0)
+    case back(UUID, gap: Int = 0)
+
+    var slot: UUID {
+        switch self {
+        case let .front(id, _), let .back(id, _): id
+        }
+    }
+
+    var gap: Int {
+        switch self {
+        case let .front(_, gap), let .back(_, gap): gap
+        }
+    }
+
+    var isFront: Bool {
+        if case .front = self { true } else { false }
+    }
+
+    /// The same side, at its first text: what names the side as a whole.
+    var side: CardField { at(gap: 0) }
+
+    func at(gap: Int) -> CardField {
+        isFront ? .front(slot, gap: gap) : .back(slot, gap: gap)
+    }
 }
 
 struct CardEditor: View {
@@ -19,8 +44,8 @@ struct CardEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SideEditor(text: $slot.front, selection: $slot.frontSelection, media: $slot.frontMedia,
-                       widths: $slot.frontWidths, placeholder: slot.card == nil ? "New card" : "Front",
+            SideEditor(draft: $slot.front, selection: $slot.frontSelection,
+                       placeholder: slot.card == nil ? "New card" : "Front",
                        font: .title2.weight(.semibold), field: .front(slot.id), focus: focus, picked: $picked,
                        fills: false,
                        attach: { data in Task { await slot.attach(data, front: true) } },
@@ -29,18 +54,17 @@ struct CardEditor: View {
                        })
                 .padding(.top, 20)
             Divider().padding(.horizontal, 24)
-            SideEditor(text: $slot.back, selection: $slot.backSelection, media: $slot.backMedia,
-                       widths: $slot.backWidths, placeholder: "Back", font: .title3,
+            SideEditor(draft: $slot.back, selection: $slot.backSelection, placeholder: "Back", font: .title3,
                        field: .back(slot.id), focus: focus, picked: $picked, fills: true,
                        attach: { data in Task { await slot.attach(data, front: false) } },
                        crop: { id, unit, shown in
                            Task { await slot.crop(id, to: unit, shownWidth: shown, front: false) }
                        })
         }
-        // A front is one line: Return goes on to the back, as in a form.
-        .onChange(of: slot.front) { _, front in
-            if front.contains("\n") {
-                slot.front = front.replacingOccurrences(of: "\n", with: "")
+        // A front's texts are one line each: Return goes on to the back, as in a form.
+        .onChange(of: slot.front.texts) { _, texts in
+            if texts.contains(where: { $0.contains("\n") }) {
+                slot.front.texts = texts.map { $0.replacingOccurrences(of: "\n", with: "") }
                 focus.wrappedValue = .back(slot.id)
             }
         }
@@ -76,12 +100,11 @@ struct CardEditor: View {
 }
 
 private struct SideEditor: View {
-    @Binding var text: String
+    @Binding var draft: SideDraft
     @Binding var selection: TextSelection?
-    @Binding var media: [String]
-    @Binding var widths: [String: UInt32]
     let placeholder: String
     let font: Font
+    /// The side, at its first text.
     let field: CardField
     let focus: FocusState<CardField?>.Binding
     @Binding var picked: PickedPicture?
@@ -93,62 +116,29 @@ private struct SideEditor: View {
     let crop: (String, CGRect, CGFloat) -> Void
     @State private var dropping = false
 
+    /// The side has the keyboard or a selected picture: its empty texts show, to type in.
+    private var active: Bool {
+        focus.wrappedValue?.side == field || picked?.field == field
+    }
+
     var body: some View {
-        let editing = focus.wrappedValue == field || text.isEmpty
         VStack(alignment: .leading, spacing: 12) {
-            ZStack {
-                // Always laid out, so focusing it from the rendered text keeps the card's height.
-                TextField(placeholder, text: $text, selection: $selection, axis: .vertical)
-                    .font(font)
-                    .textFieldStyle(.plain)
-                    .multilineTextAlignment(.leading)
-                    // Cards mix German and English; corrections in either language spoil the other.
-                    .plainTyping()
-                    .focused(focus, equals: field)
-                    .opacity(editing ? 1 : 0)
-                    #if os(macOS)
-                    // Return on a Mac submits a field; here it does what it does on the iPhone:
-                    // on the front it goes on to the back, on the back it starts a new line.
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isEmpty else { return .ignored }
-                        if case .front = field {
-                            if case let .front(id) = field { focus.wrappedValue = .back(id) }
-                        } else {
-                            insertNewline()
-                        }
-                        return .handled
-                    }
-                    // Edit → Paste puts a picture on the clipboard onto this side (PasteCommands).
-                    .focusedValue(\.pasteTarget, PasteTarget(attach: attach))
-                    #endif
-                if !editing {
-                    MarkdownText(text)
-                        .font(font)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(draft.texts.indices, id: \.self) { gap in
+                if shows(gap) { text(gap) }
+                if gap < draft.pictures.count {
+                    let picture = draft.pictures[gap]
+                    MediaList(ids: [picture.id], widths: picture.width.map { [picture.id: $0] } ?? [:], edits: edits)
                 }
             }
-            MediaList(ids: media, widths: widths, edits: edits)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         // The whole side, not only its text, takes the tap: the back is mostly empty space. A
-        // tap there, or on the text before it is edited, puts the cursor at the end, as a tap
-        // below the text does in Notes; a tap in the text being edited places it there.
+        // tap there puts the cursor at the end of the last text, as a tap below the text does
+        // in Notes; a tap on a text puts it at that text's end, or where it lands once editing.
         .contentShape(.rect)
-        .onTapGesture {
-            picked = nil
-            selection = TextSelection(insertionPoint: text.endIndex)
-            focus.wrappedValue = field
-            #if os(macOS)
-            // A Mac field selects all its text when focused from code; once it has, the cursor
-            // goes to the end, or the next key would replace the whole side.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(50))
-                selection = TextSelection(insertionPoint: text.endIndex)
-            }
-            #endif
-        }
+        .onTapGesture { edit(draft.texts.count - 1) }
         // Files from Finder and screenshot thumbnails dragged onto the side.
         .onDrop(of: MediaDrop.types, isTargeted: $dropping) { providers in
             MediaDrop.load(providers, into: attach)
@@ -161,6 +151,72 @@ private struct SideEditor: View {
                     .padding(6)
             }
         }
+        // A cursor position belongs to one text; in another it would point past its end.
+        .onChange(of: focus.wrappedValue) { old, new in
+            if old?.side == field, old != new { selection = nil }
+        }
+    }
+
+    /// A text with words in it always shows; an empty one only while the side is edited, and the
+    /// first while the side has nothing at all, for its placeholder.
+    private func shows(_ gap: Int) -> Bool {
+        !draft.texts[gap].isEmpty || active || (gap == 0 && draft.isEmpty)
+    }
+
+    private func text(_ gap: Int) -> some View {
+        let here = field.at(gap: gap)
+        let typing = focus.wrappedValue == here
+        let editing = typing || draft.texts[gap].isEmpty
+        return ZStack {
+            // Always laid out, so focusing it from the rendered text keeps the card's height.
+            TextField(gap == 0 && draft.pictures.isEmpty ? placeholder : "Text", text: $draft.texts[gap],
+                      selection: typing ? $selection : .constant(nil), axis: .vertical)
+                .font(font)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.leading)
+                // Cards mix German and English; corrections in either language spoil the other.
+                .plainTyping()
+                .focused(focus, equals: here)
+                .opacity(editing ? 1 : 0)
+                #if os(macOS)
+                // Return on a Mac submits a field; here it does what it does on the iPhone:
+                // on the front it goes on to the back, on the back it starts a new line.
+                .onKeyPress(.return, phases: .down) { press in
+                    guard press.modifiers.isEmpty else { return .ignored }
+                    if field.isFront {
+                        focus.wrappedValue = .back(field.slot)
+                    } else {
+                        insertNewline(gap)
+                    }
+                    return .handled
+                }
+                // Edit → Paste puts a picture on the clipboard onto this side (PasteCommands).
+                .focusedValue(\.pasteTarget, PasteTarget(attach: attach))
+                #endif
+            if !editing {
+                MarkdownText(draft.texts[gap])
+                    .font(font)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture { edit(gap) }
+            }
+        }
+    }
+
+    /// The keyboard to a text, the cursor at its end.
+    private func edit(_ gap: Int) {
+        picked = nil
+        selection = TextSelection(insertionPoint: draft.texts[gap].endIndex)
+        focus.wrappedValue = field.at(gap: gap)
+        #if os(macOS)
+        // A Mac field selects all its text when focused from code; once it has, the cursor
+        // goes to the end, or the next key would replace the whole text.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard draft.texts.indices.contains(gap) else { return }
+            selection = TextSelection(insertionPoint: draft.texts[gap].endIndex)
+        }
+        #endif
     }
 
     private var edits: MediaEdits {
@@ -172,20 +228,27 @@ private struct SideEditor: View {
                 if id != nil { focus.wrappedValue = nil }
             },
             remove: { id in
-                media.removeAll { $0 == id }
-                widths[id] = nil
+                draft.remove(id)
                 picked = nil
             },
-            setWidth: { id, width in widths[id] = width },
+            setWidth: { id, width in draft.setWidth(id, width) },
             crop: { id, unit, shown in
                 picked = nil
                 crop(id, unit, shown)
-            })
+            },
+            move: { id, up in
+                guard let moved = draft.moving(id, up: up) else { return false }
+                withAnimation(.snappy(duration: 0.25)) { draft = moved }
+                return true
+            },
+            canMove: { id, up in draft.moving(id, up: up) != nil })
     }
 
-    /// A line break where the cursor is, replacing what is selected. The selection's indices
-    /// are checked against the text first: from an older copy of it they would crash the app.
-    private func insertNewline() {
+    /// A line break where the cursor is in a text, replacing what is selected. The selection's
+    /// indices are checked against the text first: from an older copy of it they would crash
+    /// the app.
+    private func insertNewline(_ gap: Int) {
+        let text = draft.texts[gap]
         var lower = text.endIndex
         var upper = text.endIndex
         if case let .selection(selected)? = selection?.indices,
@@ -197,7 +260,7 @@ private struct SideEditor: View {
         let offset = text.distance(from: text.startIndex, to: lower)
         var edited = text
         edited.replaceSubrange(lower..<upper, with: "\n")
-        text = edited
+        draft.texts[gap] = edited
         selection = TextSelection(insertionPoint: edited.index(edited.startIndex, offsetBy: offset + 1))
     }
 }

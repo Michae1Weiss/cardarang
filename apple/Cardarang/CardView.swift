@@ -1,6 +1,6 @@
 // One card: the front at the top, as tall as its text, and the back below it, covered by a
-// sticky note until uncovered (PRODUCT.md, principle 7). Each side's media follow its text;
-// StudyView owns the gestures.
+// sticky note until uncovered (PRODUCT.md, principle 7). Each side shows its text and pictures
+// in turn; StudyView owns the gestures.
 
 import SwiftUI
 
@@ -14,11 +14,7 @@ struct CardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                MarkdownText(card.front.text)
-                    .font(.title2.weight(.semibold))
-                MediaList(ids: card.front.media, widths: card.front.widths)
-            }
+            SideView(side: card.front, font: .title2.weight(.semibold))
             .padding(.horizontal, 24)
             // Room for the grade mark in the corner, only on a card that has one.
             .padding(.trailing, answer == nil ? 0 : 28)
@@ -26,11 +22,7 @@ struct CardView: View {
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider().padding(.horizontal, 24)
-            VStack(alignment: .leading, spacing: 12) {
-                MarkdownText(card.back.text)
-                    .font(.title3)
-                MediaList(ids: card.back.media, widths: card.back.widths)
-            }
+            SideView(side: card.back, font: .title3)
             .padding(24)
             // As on the deck page: the answer starts under the line and reads downward.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -89,6 +81,29 @@ extension Answer {
     var symbol: String { self == .knew ? "checkmark" : "arrow.counterclockwise" }
     /// Calm colours, not a traffic light.
     var tint: Color { self == .knew ? .teal : .pink }
+}
+
+/// A side as it is studied: its text and pictures in the order the core gives (ADR 0015).
+private struct SideView: View {
+    let side: Side
+    let font: Font
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                switch part {
+                case let .text(text):
+                    MarkdownText(text).font(font)
+                case let .picture(id, width):
+                    MediaList(ids: [id], widths: width.map { [id: $0] } ?? [:])
+                }
+            }
+        }
+    }
+
+    private var parts: [SidePart] {
+        (try? sideParts(side: side)) ?? [.text(text: side.text)]
+    }
 }
 
 /// A yellow sticky note with a strip of tape, filling whatever it overlays.

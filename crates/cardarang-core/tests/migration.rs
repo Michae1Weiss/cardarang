@@ -60,6 +60,8 @@ fn a_first_version_collection_keeps_its_cards_and_answers() {
     assert_eq!(deck.symbol, "");
     // Schema 4: no picture has a width of its own.
     assert!(col.card(&card.id).unwrap().back.widths.is_empty());
+    // Schema 5: every picture comes after the text.
+    assert!(col.card(&card.id).unwrap().back.places.is_empty());
     drop(col);
 
     // Opening again runs no step twice.

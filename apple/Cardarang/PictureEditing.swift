@@ -15,10 +15,14 @@ struct MediaEdits {
     /// The part to keep, in fractions of the picture, and the width it is shown at now, so the
     /// part kept stays at the same scale.
     var crop: (String, CGRect, CGFloat) -> Void
+    /// One step up or down, past a paragraph or a picture; false at either end.
+    var move: (String, Bool) -> Bool
+    var canMove: (String, Bool) -> Bool
 }
 
 /// The selected picture of a deck page: one at a time, on whichever side.
 struct PickedPicture: Equatable {
+    /// The side, at its first text.
     let field: CardField
     let id: String
 }
@@ -203,7 +207,8 @@ struct CropFrame: View {
     }
 }
 
-/// Under a selected picture: Crop, the three sizes, back to its own size, Remove.
+/// Under a selected picture: Crop, Move Up and Down, the three sizes, back to its own size,
+/// Remove.
 struct PictureBar: View {
     let width: UInt32?
     /// The width it is shown at, and the width there is.
@@ -213,6 +218,9 @@ struct PictureBar: View {
     let aspect: CGFloat
     let canCrop: Bool
     let crop: () -> Void
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let move: (_ up: Bool) -> Void
     let setWidth: (UInt32?) -> Void
     let remove: () -> Void
 
@@ -223,6 +231,13 @@ struct PictureBar: View {
                     .keyboardShortcut("k", modifiers: .command)
                 separator
             }
+            icon("Move Up", "arrow.up") { move(true) }
+                .keyboardShortcut(.upArrow, modifiers: .option)
+                .disabled(!canMoveUp)
+            icon("Move Down", "arrow.down") { move(false) }
+                .keyboardShortcut(.downArrow, modifiers: .option)
+                .disabled(!canMoveDown)
+            separator
             ForEach(PictureSize.allCases, id: \.self) { size in
                 let chosen = isChosen(size)
                 Button { setWidth(size.width(aspect: aspect)) } label: {

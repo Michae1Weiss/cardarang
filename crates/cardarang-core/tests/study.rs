@@ -1,4 +1,4 @@
-use cardarang_core::{Answer, Collection, Error, MediaId, Now, Side, StudyCounts};
+use cardarang_core::{Answer, Collection, Error, MediaId, Now, Part, Side, StudyCounts};
 
 const CET: i32 = 3600;
 const MINUTE: i64 = 60_000;
@@ -386,6 +386,24 @@ fn a_picture_keeps_the_width_it_was_given_until_it_leaves_the_side() {
     let mut tiny = Side::with_media("die Brücke", vec![picture.clone()]);
     tiny.widths.insert(picture, 10);
     assert!(matches!(col.update_card(&card, &Side::text("the bridge"), &tiny, at(MORNING)), Err(Error::PictureWidth(10))));
+}
+
+#[test]
+fn a_picture_keeps_its_place_until_it_leaves_the_side() {
+    let col = Collection::open_in_memory().unwrap();
+    let deck = col.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = col.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let back = Side::from_parts(&[
+        Part::Picture { id: picture.clone(), width: None },
+        Part::Text("die Brücke".into()),
+    ]);
+    let card = col.add_card(&deck, &Side::text("the bridge"), &back, at(MORNING)).unwrap();
+    assert_eq!(col.card(&card).unwrap().back.parts(), back.parts());
+
+    let mut without = back.clone();
+    without.media.clear();
+    col.update_card(&card, &Side::text("the bridge"), &without, at(MORNING)).unwrap();
+    assert!(col.card(&card).unwrap().back.places.is_empty());
 }
 
 #[test]

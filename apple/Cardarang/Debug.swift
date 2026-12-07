@@ -124,15 +124,21 @@ enum Debug {
         }
     }
 
-    /// A deck of cards with a tall, a wide and a small picture, for checking how pictures sit.
+    /// A deck of cards with a tall, a wide and a small picture, and one with text between two
+    /// pictures, for checking how pictures sit.
     private static func seedPictures(_ collection: CardCollection, now: Now) throws {
         let deck = try collection.createDeck(name: "Bilder", parent: nil, now: now)
+        var ids: [String] = []
         for (front, width, height) in [("das Hochformat", 1170, 2532), ("das Querformat", 2400, 800),
                                        ("das kleine Bild", 160, 120)] {
             let id = try collection.addMedia(bytes: picture(width: width, height: height), now: now)
+            ids.append(id)
             _ = try collection.addCard(deck: deck, front: Side(text: front, media: []),
                                        back: Side(text: "\(width) × \(height)", media: [id]), now: now)
         }
+        let back = try sideFromParts(parts: [.text(text: "the dog"), .picture(id: ids[2], width: nil),
+                                             .text(text: "a pet that barks"), .picture(id: ids[1], width: 240)])
+        _ = try collection.addCard(deck: deck, front: Side(text: "der Hund", media: []), back: back, now: now)
     }
 
     /// A PNG of the given size: a diagonal gradient, so its edges and corners show.

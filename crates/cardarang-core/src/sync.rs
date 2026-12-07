@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::collection::{CardId, Collection, PENDING, media_list_from_db, reviews_of, store_schedule, widths_from_db};
+use crate::collection::{CardId, Collection, PENDING, media_list_from_db, reviews_of, store_schedule, numbers_from_db};
 use crate::media::{Media, MediaId};
 use crate::{Error, Result};
 
@@ -60,6 +60,11 @@ pub struct CardRow {
     pub front_widths: BTreeMap<String, u32>,
     #[serde(default)]
     pub back_widths: BTreeMap<String, u32>,
+    /// Picture places by media id; absent in rows from before schema 5.
+    #[serde(default)]
+    pub front_places: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub back_places: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,11 +288,13 @@ impl Collection {
             if local.is_none_or(|l| card_key(card) > card_key(&l)) {
                 tx.execute(
                     "INSERT INTO cards (id, deck_id, front, front_media, back, back_media,
-                                        created_ms, modified_ms, deleted, usn, front_widths, back_widths)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                                        created_ms, modified_ms, deleted, usn, front_widths, back_widths,
+                                        front_places, back_places)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                      ON CONFLICT(id) DO UPDATE SET deck_id = ?2, front = ?3, front_media = ?4,
                          back = ?5, back_media = ?6, created_ms = ?7, modified_ms = ?8,
-                         deleted = ?9, usn = ?10, front_widths = ?11, back_widths = ?12",
+                         deleted = ?9, usn = ?10, front_widths = ?11, back_widths = ?12,
+                         front_places = ?13, back_places = ?14",
                     params![
                         card.id,
                         card.deck_id,
@@ -300,7 +307,9 @@ impl Collection {
                         card.deleted,
                         usn,
                         json_map(&card.front_widths),
-                        json_map(&card.back_widths)
+                        json_map(&card.back_widths),
+                        json_map(&card.front_places),
+                        json_map(&card.back_places)
                     ],
                 )?;
             }
@@ -411,7 +420,8 @@ impl Collection {
 }
 
 const CARD_ROW_COLUMNS: &str =
-    "id, deck_id, front, front_media, back, back_media, created_ms, modified_ms, deleted, front_widths, back_widths";
+    "id, deck_id, front, front_media, back, back_media, created_ms, modified_ms, deleted, front_widths, back_widths,
+     front_places, back_places";
 
 /// Last-writer-wins ordering. Ties on `modified_ms` fall back to the row's
 /// content so that every device picks the same winner and none diverge.
@@ -420,7 +430,7 @@ fn deck_key(d: &DeckRow) -> (i64, bool, &str, Option<&str>, &str, &str) {
 }
 
 #[allow(clippy::type_complexity)]
-fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String], &Widths, &Widths) {
+fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String], [&Numbers; 4]) {
     (
         c.modified_ms,
         c.deleted,
@@ -429,19 +439,19 @@ fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String], 
         &c.deck_id,
         &c.front_media,
         &c.back_media,
-        &c.front_widths,
-        &c.back_widths,
+        [&c.front_widths, &c.back_widths, &c.front_places, &c.back_places],
     )
 }
 
-type Widths = BTreeMap<String, u32>;
+/// Widths or places by media id.
+type Numbers = BTreeMap<String, u32>;
 
 fn json_list(ids: &[String]) -> String {
     serde_json::to_string(ids).expect("a list of strings serialises")
 }
 
-fn json_map(widths: &Widths) -> String {
-    serde_json::to_string(widths).expect("a map of strings to numbers serialises")
+fn json_map(numbers: &Numbers) -> String {
+    serde_json::to_string(numbers).expect("a map of strings to numbers serialises")
 }
 
 fn deck_from_row(r: &rusqlite::Row) -> rusqlite::Result<DeckRow> {
@@ -460,8 +470,8 @@ fn card_row_from_row(r: &rusqlite::Row) -> rusqlite::Result<CardRow> {
     let ids = |json: String| -> rusqlite::Result<Vec<String>> {
         Ok(media_list_from_db(&json)?.iter().map(|id| id.as_str().to_owned()).collect())
     };
-    let widths = |json: String| -> rusqlite::Result<Widths> {
-        Ok(widths_from_db(&json)?.into_iter().map(|(id, w)| (id.as_str().to_owned(), w)).collect())
+    let numbers = |json: String| -> rusqlite::Result<Numbers> {
+        Ok(numbers_from_db(&json)?.into_iter().map(|(id, n)| (id.as_str().to_owned(), n)).collect())
     };
     Ok(CardRow {
         id: r.get(0)?,
@@ -473,7 +483,9 @@ fn card_row_from_row(r: &rusqlite::Row) -> rusqlite::Result<CardRow> {
         created_ms: r.get(6)?,
         modified_ms: r.get(7)?,
         deleted: r.get(8)?,
-        front_widths: widths(r.get(9)?)?,
-        back_widths: widths(r.get(10)?)?,
+        front_widths: numbers(r.get(9)?)?,
+        back_widths: numbers(r.get(10)?)?,
+        front_places: numbers(r.get(11)?)?,
+        back_places: numbers(r.get(12)?)?,
     })
 }

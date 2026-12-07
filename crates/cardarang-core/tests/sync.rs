@@ -313,6 +313,25 @@ fn a_picture_width_reaches_every_device() {
 }
 
 #[test]
+fn a_picture_place_reaches_every_device() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = laptop.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let mut front = Side::with_media("die Brücke\n\nthe bridge", vec![picture.clone()]);
+    let card = laptop.add_card(&deck, &front, &Side::text("over the river"), at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+
+    assert!(front.move_picture(&picture, true));
+    phone.update_card(&card, &front, &Side::text("over the river"), at(MORNING + 1000)).unwrap();
+    phone.sync(&mut server).unwrap();
+    laptop.sync(&mut server).unwrap();
+
+    assert_eq!(laptop.card(&card).unwrap().front.places.get(&picture), Some(&1));
+    assert_converged(&laptop, &phone);
+}
+
+#[test]
 fn a_file_that_does_not_match_its_id_is_refused() {
     let (server, _, _) = setup();
     let id = MediaId::of(b"something else");

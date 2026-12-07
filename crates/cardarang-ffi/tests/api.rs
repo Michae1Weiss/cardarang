@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use cardarang_ffi::{Answer, Block, CardCollection, CardarangError, ListMarker, MediaKind, Now, Side};
+use cardarang_ffi::{
+    Answer, Block, CardCollection, CardarangError, ListMarker, MediaKind, Now, Side, SidePart, move_picture, side_from_parts,
+    side_parts,
+};
 
 const MORNING: Now = Now { ms: 1_767_254_400_000, utc_offset_secs: 3600 };
 
@@ -132,6 +135,23 @@ fn one_collection_serves_several_threads() {
         thread.join().unwrap().unwrap();
     }
     assert_eq!(col.card_count(Some(deck)).unwrap(), 4);
+}
+
+#[test]
+fn a_picture_put_between_two_texts_stays_there() {
+    let picture = "b3".repeat(32);
+    let parts = vec![
+        SidePart::Text { text: "der Hund".into() },
+        SidePart::Picture { id: picture.clone(), width: Some(120) },
+        SidePart::Text { text: "the dog".into() },
+    ];
+    let side = side_from_parts(parts.clone()).unwrap();
+    assert_eq!(side.text, "der Hund\n\nthe dog");
+    assert_eq!(side_parts(side.clone()).unwrap(), parts);
+
+    let moved = move_picture(side, picture.clone(), false).unwrap().unwrap();
+    assert_eq!(side_parts(moved.clone()).unwrap().last(), Some(&SidePart::Picture { id: picture.clone(), width: Some(120) }));
+    assert_eq!(move_picture(moved, picture, false).unwrap(), None);
 }
 
 /// A valid 1x1 PNG.

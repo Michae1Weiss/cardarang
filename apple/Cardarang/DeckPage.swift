@@ -69,9 +69,7 @@ struct DeckPage: View {
             .onChange(of: focus) { _, field in
                 guard let field else { return }
                 picked = nil
-                let id = switch field {
-                case let .front(id), let .back(id): id
-                }
+                let id = field.slot
                 Task {
                     try? await Task.sleep(for: .milliseconds(350))
                     withAnimation { scroller.scrollTo(id, anchor: .top) }
@@ -268,32 +266,30 @@ struct DeckPage: View {
     }
 
     private func slot(for field: CardField?) -> (CardSlot, front: Bool)? {
-        switch field {
-        case let .front(id): slots.first { $0.id == id }.map { ($0, true) }
-        case let .back(id): slots.first { $0.id == id }.map { ($0, false) }
-        case nil: nil
-        }
+        guard let field else { return nil }
+        return slots.first { $0.id == field.slot }.map { ($0, field.isFront) }
     }
 
+    /// Formats the text being typed in.
     private func format(_ style: Formatting) {
-        guard let (slot, front) = slot(for: focus) else { return }
-        if front {
-            style.apply(to: &slot.front, selection: &slot.frontSelection)
-        } else {
-            style.apply(to: &slot.back, selection: &slot.backSelection)
+        guard let focus, let (slot, front) = slot(for: focus) else { return }
+        if front, slot.front.texts.indices.contains(focus.gap) {
+            style.apply(to: &slot.front.texts[focus.gap], selection: &slot.frontSelection)
+        } else if !front, slot.back.texts.indices.contains(focus.gap) {
+            style.apply(to: &slot.back.texts[focus.gap], selection: &slot.backSelection)
         }
     }
 
-    /// Adds the picked medium after the side's other media and gives the side its focus back.
+    /// Adds the picked medium at the end of the side and gives the side its focus back.
     private func attach(_ data: Data) async {
         guard let target = mediaTarget, let (slot, front) = slot(for: target),
               let id = await library.addMedia(data) else { return }
         if front {
-            slot.frontMedia.append(id)
+            slot.front.append(id)
         } else {
-            slot.backMedia.append(id)
+            slot.back.append(id)
         }
-        focus = target
+        focus = target.at(gap: front ? slot.front.texts.count - 1 : slot.back.texts.count - 1)
     }
 
     private var cardsHeader: String {

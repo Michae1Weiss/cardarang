@@ -15,6 +15,13 @@ The project's terms. Code uses the same words (snake case), so a term can be sea
 : The width in points a picture was given on one side of a card; without one it shows at its
 own size (ADR 0014).
 
+**picture place** (`Side::places`)
+: How many paragraphs of a side's text come before a picture; without one it comes after the
+text (ADR 0015).
+
+**part** (`Side::parts`)
+: A side shown or edited as text and pictures in turn, built from its text, media and places.
+
 **deck colour**, **symbol**
 : How a deck is told apart (ADR 0013): a colour by name from the core's palette, derived from
   the id until one is picked, and one emoji or nothing, which shows the name's first letter.

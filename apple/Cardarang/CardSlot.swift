@@ -1,5 +1,6 @@
-// One card on a deck page while it is edited: its text as typed and its media, saved to the core
-// shortly after typing stops. A blank slot becomes a card once its front has text or a medium.
+// One card on a deck page while it is edited: each side's text as typed between its pictures,
+// saved to the core shortly after typing stops. A blank slot becomes a card once its front has
+// text or a medium.
 
 import SwiftUI
 
@@ -9,14 +10,9 @@ final class CardSlot: Identifiable {
     let id = UUID()
     /// The stored card; `nil` until the slot's front first has text.
     private(set) var card: Card?
-    var front: String { didSet { scheduleSave() } }
-    var back: String { didSet { scheduleSave() } }
-    var frontMedia: [String] { didSet { scheduleSave() } }
-    var backMedia: [String] { didSet { scheduleSave() } }
-    /// Widths given to pictures, in points (ADR 0014).
-    var frontWidths: [String: UInt32] { didSet { scheduleSave() } }
-    var backWidths: [String: UInt32] { didSet { scheduleSave() } }
-    /// Where the cursor is in each side, for formatting from the keyboard bar.
+    var front: SideDraft { didSet { scheduleSave() } }
+    var back: SideDraft { didSet { scheduleSave() } }
+    /// Where the cursor is in each side's text being typed in, for formatting from the keyboard bar.
     var frontSelection: TextSelection?
     var backSelection: TextSelection?
 
@@ -30,27 +26,23 @@ final class CardSlot: Identifiable {
         self.card = card
         self.deck = deck
         self.library = library
-        front = card?.front.text ?? ""
-        back = card?.back.text ?? ""
-        frontMedia = card?.front.media ?? []
-        backMedia = card?.back.media ?? []
-        frontWidths = card?.front.widths ?? [:]
-        backWidths = card?.back.widths ?? [:]
+        front = SideDraft(card?.front)
+        back = SideDraft(card?.back)
     }
 
     /// A front without a back: kept, never studied (glossary: draft).
     var isDraft: Bool {
         guard card != nil else { return false }
-        return back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && backMedia.isEmpty
+        return back.isEmpty
     }
 
-    /// Adds a picture or sound, dropped or pasted, after a side's other media.
+    /// Adds a picture or sound, dropped or pasted, at the end of a side.
     func attach(_ data: Data, front: Bool) async {
         guard let id = await library.addMedia(data) else { return }
         if front {
-            frontMedia.append(id)
+            self.front.append(id)
         } else {
-            backMedia.append(id)
+            back.append(id)
         }
     }
 
@@ -64,13 +56,9 @@ final class CardSlot: Identifiable {
         else { return }
         let width = UInt32(min(max((shownWidth * unit.width).rounded(), 40), 2000))
         if front {
-            frontMedia = frontMedia.map { $0 == id ? new : $0 }
-            frontWidths[id] = nil
-            frontWidths[new] = width
+            self.front.replace(id, with: new, width: width)
         } else {
-            backMedia = backMedia.map { $0 == id ? new : $0 }
-            backWidths[id] = nil
-            backWidths[new] = width
+            back.replace(id, with: new, width: width)
         }
     }
 
@@ -88,9 +76,9 @@ final class CardSlot: Identifiable {
     }
 
     private func store() async {
-        let frontSide = Side(text: front, media: frontMedia, widths: frontWidths)
-        let backSide = Side(text: back, media: backMedia, widths: backWidths)
-        let hasFront = !front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !frontMedia.isEmpty
+        let frontSide = front.side
+        let backSide = back.side
+        let hasFront = !front.isEmpty
         if let card {
             // The core refuses an empty front; deleting a card is its own action.
             guard hasFront, frontSide != card.front || backSide != card.back
@@ -112,5 +100,87 @@ final class CardSlot: Identifiable {
             }
             await library.refresh()
         }
+    }
+}
+
+/// A side being edited: the text before, between and after its pictures, kept as typed until
+/// it is saved; the core decides how it is stored (ADR 0015).
+struct SideDraft: Equatable {
+    struct Picture: Equatable {
+        let id: String
+        var width: UInt32?
+    }
+
+    /// One more than `pictures`: the text before the first picture, between each two, and after
+    /// the last.
+    var texts = [""]
+    var pictures: [Picture] = []
+
+    init(_ side: Side?) {
+        guard let side else { return }
+        guard let parts = try? sideParts(side: side) else {
+            texts = [side.text]
+            return
+        }
+        for part in parts {
+            switch part {
+            case let .text(text): texts[texts.count - 1] = text
+            case let .picture(id, width):
+                pictures.append(Picture(id: id, width: width))
+                texts.append("")
+            }
+        }
+    }
+
+    /// As the core stores it: each text trimmed, the empty ones dropped.
+    var side: Side {
+        var parts: [SidePart] = []
+        for (gap, text) in texts.enumerated() {
+            parts.append(.text(text: text))
+            if gap < pictures.count {
+                parts.append(.picture(id: pictures[gap].id, width: pictures[gap].width))
+            }
+        }
+        return (try? sideFromParts(parts: parts))
+            ?? Side(text: texts.joined(separator: "\n\n"), media: pictures.map(\.id))
+    }
+
+    var isEmpty: Bool {
+        pictures.isEmpty && texts.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    func width(of id: String) -> UInt32? {
+        pictures.first { $0.id == id }?.width
+    }
+
+    mutating func append(_ id: String) {
+        pictures.append(Picture(id: id, width: nil))
+        texts.append("")
+    }
+
+    /// The texts on either side of the picture become one.
+    mutating func remove(_ id: String) {
+        guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
+        pictures.remove(at: index)
+        let after = texts.remove(at: index + 1)
+        let pieces = [texts[index], after].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        texts[index] = pieces.joined(separator: "\n\n")
+    }
+
+    mutating func setWidth(_ id: String, _ width: UInt32?) {
+        guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
+        pictures[index].width = width
+    }
+
+    mutating func replace(_ id: String, with new: String, width: UInt32?) {
+        guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
+        pictures[index] = Picture(id: new, width: width)
+    }
+
+    /// The side with a picture one step up or down, past a paragraph or a picture; `nil` at
+    /// either end.
+    func moving(_ id: String, up: Bool) -> SideDraft? {
+        guard let moved = try? movePicture(side: side, id: id, up: up) else { return nil }
+        return SideDraft(moved)
     }
 }

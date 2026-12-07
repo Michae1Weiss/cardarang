@@ -7,7 +7,7 @@ use crate::{Error, Result};
 
 /// Step `n` (1-based) takes a collection from version `n - 1` to `n`. Steps are never edited
 /// once released: a change is a new step.
-const STEPS: &[&str] = &[V1, V2, V3, V4];
+const STEPS: &[&str] = &[V1, V2, V3, V4, V5];
 
 pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
     let latest = STEPS.len() as i32;
@@ -125,4 +125,10 @@ ALTER TABLE decks ADD COLUMN symbol TEXT NOT NULL DEFAULT '';
 const V4: &str = "
 ALTER TABLE cards ADD COLUMN front_widths TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE cards ADD COLUMN back_widths TEXT NOT NULL DEFAULT '{}';
+";
+
+/// Each picture's place among the paragraphs of its side (ADR 0015).
+const V5: &str = "
+ALTER TABLE cards ADD COLUMN front_places TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE cards ADD COLUMN back_places TEXT NOT NULL DEFAULT '{}';
 ";

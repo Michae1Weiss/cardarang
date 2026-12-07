@@ -132,6 +132,10 @@ pub struct Side {
     /// Pictures given a width, in points, by media id; the others show at their own size.
     #[uniffi(default)]
     pub widths: HashMap<String, u32>,
+    /// How many paragraphs of the text come before a picture, by media id; the others come
+    /// after the text (ADR 0015).
+    #[uniffi(default)]
+    pub places: HashMap<String, u32>,
 }
 
 impl TryFrom<Side> for core::Side {
@@ -139,12 +143,10 @@ impl TryFrom<Side> for core::Side {
 
     fn try_from(side: Side) -> Result<Self> {
         let media = side.media.iter().map(|id| core::MediaId::parse(id)).collect::<core::Result<_>>()?;
-        let widths = side
-            .widths
-            .iter()
-            .map(|(id, width)| Ok((core::MediaId::parse(id)?, *width)))
-            .collect::<core::Result<_>>()?;
-        Ok(core::Side { text: side.text, media, widths })
+        let numbers = |map: &HashMap<String, u32>| {
+            map.iter().map(|(id, n)| Ok((core::MediaId::parse(id)?, *n))).collect::<core::Result<_>>()
+        };
+        Ok(core::Side { text: side.text, media, widths: numbers(&side.widths)?, places: numbers(&side.places)? })
     }
 }
 
@@ -154,6 +156,7 @@ impl From<core::Side> for Side {
             text: side.text,
             media: side.media.iter().map(|id| id.as_str().to_owned()).collect(),
             widths: side.widths.iter().map(|(id, width)| (id.as_str().to_owned(), *width)).collect(),
+            places: side.places.iter().map(|(id, place)| (id.as_str().to_owned(), *place)).collect(),
         }
     }
 }
@@ -284,6 +287,51 @@ fn spans(spans: Vec<core::Span>) -> Vec<Span> {
             Span { text: s.text, style: Style { bold, italic, underline, strikethrough, code } }
         })
         .collect()
+}
+
+/// A piece of a side as it is shown and edited: text, never empty, or a picture (ADR 0015).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SidePart {
+    Text { text: String },
+    Picture { id: String, width: Option<u32> },
+}
+
+/// The side's text and pictures in the order they are shown.
+#[uniffi::export]
+pub fn side_parts(side: Side) -> Result<Vec<SidePart>> {
+    let side = core::Side::try_from(side)?;
+    Ok(side
+        .parts()
+        .into_iter()
+        .map(|part| match part {
+            core::Part::Text(text) => SidePart::Text { text },
+            core::Part::Picture { id, width } => SidePart::Picture { id: id.as_str().to_owned(), width },
+        })
+        .collect())
+}
+
+/// The side made of `parts`, as `side_parts` gives them back.
+#[uniffi::export]
+pub fn side_from_parts(parts: Vec<SidePart>) -> Result<Side> {
+    let parts = parts
+        .into_iter()
+        .map(|part| {
+            Ok(match part {
+                SidePart::Text { text } => core::Part::Text(text),
+                SidePart::Picture { id, width } => core::Part::Picture { id: core::MediaId::parse(&id)?, width },
+            })
+        })
+        .collect::<core::Result<Vec<_>>>()?;
+    Ok(core::Side::from_parts(&parts).into())
+}
+
+/// The side with picture `id` moved one step up or down, past one paragraph or one picture;
+/// `None` when it cannot move further.
+#[uniffi::export]
+pub fn move_picture(side: Side, id: String, up: bool) -> Result<Option<Side>> {
+    let mut side = core::Side::try_from(side)?;
+    let id = core::MediaId::parse(&id)?;
+    Ok(side.move_picture(&id, up).then(|| side.into()))
 }
 
 /// Card text as the blocks every front end draws (ADR 0007).
