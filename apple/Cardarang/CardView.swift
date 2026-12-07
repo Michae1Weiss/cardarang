@@ -20,8 +20,9 @@ struct CardView: View {
                 MediaList(ids: card.front.media, widths: card.front.widths)
             }
             .padding(.horizontal, 24)
-            // Room above the front for the grade badge and the drag labels.
-            .padding(.top, 52)
+            // Room for the grade mark in the corner, only on a card that has one.
+            .padding(.trailing, answer == nil ? 0 : 28)
+            .padding(.top, 24)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider().padding(.horizontal, 24)
@@ -46,10 +47,10 @@ struct CardView: View {
                 .fill(Color.groupedSurface)
                 .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         )
-        .overlay(alignment: .top) {
-            if let answer { badge(answer) }
+        .overlay(alignment: .topTrailing) {
+            if let answer { mark(answer) }
         }
-        .overlay { gradeTint }
+        .overlay { watermark }
         .animation(.easeOut(duration: 0.22), value: revealed)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(revealed ? "\(front), \(back)" : front)
@@ -60,37 +61,34 @@ struct CardView: View {
     private var front: String { MarkdownText.plain(card.front.text) }
     private var back: String { MarkdownText.plain(card.back.text) }
 
-    private func badge(_ answer: Answer) -> some View {
-        let knew = answer == .knew
-        return Text(knew ? "Knew" : "Forgot")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(knew ? Color.green : Color.red)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background((knew ? Color.green : Color.red).opacity(0.14), in: .capsule)
-            .padding(.top, 14)
+    /// The grade given before, as a small sign in the corner.
+    private func mark(_ answer: Answer) -> some View {
+        Image(systemName: answer.symbol)
+            .font(.title3)
+            .foregroundStyle(answer.tint)
+            .padding(16)
     }
 
-    /// One label per direction, each fading in only on its own side, so a card swinging back
-    /// through the middle never shows both.
-    private var gradeTint: some View {
-        let knew = min(max(pull, 0), 1)
-        let forgot = min(max(-pull, 0), 1)
-        return ZStack {
-            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.green.opacity(0.18 * knew))
-            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.red.opacity(0.18 * forgot))
-        }
-        .overlay(alignment: .topLeading) { label("Knew", .green).opacity(knew) }
-        .overlay(alignment: .topTrailing) { label("Forgot", .red).opacity(forgot) }
-        .allowsHitTesting(false)
+    /// A large faint sign in the middle of the card, coming in only on the side it is dragged
+    /// toward, so a card swinging back through the middle never shows both.
+    private var watermark: some View {
+        let strength = min(abs(pull), 1)
+        let answer: Answer = pull >= 0 ? .knew : .forgot
+        return Image(systemName: answer.symbol)
+            .font(.system(size: 120, weight: .semibold))
+            .foregroundStyle(answer.tint)
+            .opacity(0.45 * strength)
+            .scaleEffect(0.8 + 0.2 * strength)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
+}
 
-    private func label(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.headline)
-            .foregroundStyle(color)
-            .padding(20)
-    }
+extension Answer {
+    /// A check for knew, a loop for forgot: the card comes round again.
+    var symbol: String { self == .knew ? "checkmark" : "arrow.counterclockwise" }
+    /// Calm colours, not a traffic light.
+    var tint: Color { self == .knew ? .teal : .pink }
 }
 
 /// A yellow sticky note with a strip of tape, filling whatever it overlays.

@@ -74,14 +74,14 @@ struct StudyView: View {
         // Under the title, as a Mac window says where it is; the iPhone's capsule in the bar
         // looked like a button here.
         .navigationSubtitle(session.progress.map { "\($0.index) of \($0.total)" } ?? "")
-        // No swipe with a mouse: what the keys do, as buttons under the card.
+        #endif
+        // What the keys and swipes do, quietly under the card; each can be clicked too.
         .safeAreaInset(edge: .bottom) {
             if face != nil {
-                GradeBar(revealed: revealed, reveal: toggleReveal, grade: grade)
+                KeyHints(revealed: revealed, reveal: toggleReveal, grade: grade)
                     .disabled(throwing)
             }
         }
-        #endif
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -253,40 +253,69 @@ private struct ContentSwipeBackBlocker: View {
 }
 #endif
 
-#if os(macOS)
-/// The keys of a session as buttons, the Mac's way to grade without swiping: Show Answer first,
-/// then Forgot on the left and Knew on the right, where the arrow keys point.
-private struct GradeBar: View {
+/// A line of hints under the card, as keycaps on a Mac: Forgot at the left and Knew at the right,
+/// where the arrow keys and the swipes point, uncovering in between. Grading works before
+/// uncovering too.
+private struct KeyHints: View {
     let revealed: Bool
     let reveal: () -> Void
     let grade: (Answer) -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            if revealed {
-                key("Forgot", hint: "←", tint: .red) { grade(.forgot) }
-                    .help("Forgot (Left Arrow)")
-                key("Knew", hint: "→", tint: .green) { grade(.knew) }
-                    .help("Knew (Right Arrow)")
-            } else {
-                key("Show Answer", hint: "Space", tint: .accentColor, action: reveal)
-                    .help("Show the answer (Space)")
-            }
+        HStack(spacing: 6) {
+            hint("forgot", key: "←", leading: true) { grade(.forgot) }
+                .help("Forgot (Left Arrow)")
+            dot
+            hint(revealed ? "hide" : "show", key: Self.space, leading: true, action: reveal)
+                .help(revealed ? "Cover the answer (Space)" : "Show the answer (Space)")
+            dot
+            hint("knew", key: "→", leading: false) { grade(.knew) }
+                .help("Knew (Right Arrow)")
         }
-        .controlSize(.extraLarge)
-        .padding(.bottom, 20)
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .buttonStyle(.plain)
+        .padding(.bottom, 14)
     }
 
-    private func key(_ title: String, hint: String, tint: Color, action: @escaping () -> Void) -> some View {
+    #if os(macOS)
+    private static let space: String? = "space"
+    #else
+    /// No space bar on a phone: a tap on the card shows it.
+    private static let space: String? = nil
+    #endif
+
+    private var dot: some View {
+        Text("·").foregroundStyle(.tertiary)
+    }
+
+    private func hint(_ title: String, key: String?, leading: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Text(title).fontWeight(.semibold)
-                Text(hint).font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if leading, let key { keycap(key) }
+                Text(title)
+                if !leading, let key { keycap(key) }
             }
-            .frame(minWidth: 150)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(.rect)
         }
-        .buttonStyle(.glass)
-        .tint(tint)
+    }
+
+    /// A key on a Mac; on a phone the arrow only, for the way to swipe.
+    @ViewBuilder
+    private func keycap(_ key: String) -> some View {
+        #if os(macOS)
+        Text(key)
+            .font(.caption.weight(.medium))
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .frame(minWidth: 22, minHeight: 20)
+            .background(.background, in: .rect(cornerRadius: 5, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.quaternary))
+            .shadow(color: .black.opacity(0.08), radius: 0, y: 1)
+        #else
+        Text(key)
+        #endif
     }
 }
-#endif
