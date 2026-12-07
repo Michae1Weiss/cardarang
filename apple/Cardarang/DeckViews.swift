@@ -39,15 +39,11 @@ struct ProminentGlass: ViewModifier {
     }
 }
 
-/// Every deck, one level (PRODUCT.md 4.3); while `creating`, first a row to name a new one.
+/// Every deck, one level (PRODUCT.md 4.3).
 struct DeckRows: View {
     let library: Library
-    @Binding var creating: Bool
 
     var body: some View {
-        if creating {
-            NewDeckRow(library: library, creating: $creating)
-        }
         ForEach(library.decks, id: \.id) { deck in
             DeckRow(library: library, deck: deck)
         }
@@ -155,33 +151,5 @@ extension View {
     }
 }
 
-/// Focused as it appears. Return, Done in the navigation bar or leaving the row creates the deck;
-/// with no name typed, leaving cancels.
-private struct NewDeckRow: View {
-    let library: Library
-    @Binding var creating: Bool
-    @State private var name = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField("Deck name", text: $name)
-            // Deck names are often German or English words that autocorrect would change.
-            .autocorrectionDisabled()
-            .submitLabel(.done)
-            .focused($focused)
-            .onAppear { focused = true }
-            .onSubmit(finish)
-            .onChange(of: focused) { _, now in
-                if !now { finish() }
-            }
-    }
-
-    private func finish() {
-        guard creating else { return }
-        creating = false
-        let typed = name
-        Task { await library.createDeck(typed) }
-    }
-}
 
 

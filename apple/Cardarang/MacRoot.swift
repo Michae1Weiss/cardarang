@@ -23,6 +23,7 @@ struct MacRoot: View {
     @State private var naming: DeckNaming?
     @State private var deleting: Deck?
     @State private var styling: String?
+    @State private var creatingDeck = false
 
     var body: some View {
         NavigationSplitView {
@@ -63,6 +64,9 @@ struct MacRoot: View {
         .sheet(item: Binding(get: { styling.map(StyledDeck.init) }, set: { styling = $0?.id })) { item in
             DeckStyleSheet(library: library, deckID: item.id)
         }
+        .sheet(isPresented: $creatingDeck) {
+            NewDeckSheet(library: library) { id in selection = .deck(id) }
+        }
         .onAppear { Task { await library.refresh() } }
         .task(id: library.decks.count) {
             // CARDARANG_OPEN=deck:<name> once the decks are known.
@@ -76,8 +80,7 @@ struct MacRoot: View {
     private var sidebar: some View {
         List(selection: $selection) {
             Section {
-                Label("Study", systemImage: "play.fill")
-                    .badge(library.outlook?.readyCount ?? 0)
+                studyLabel
                     .tag(SidebarItem.study)
                 Label("Progress", systemImage: "chart.bar.xaxis")
                     .tag(SidebarItem.progress)
@@ -109,9 +112,26 @@ struct MacRoot: View {
         .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         .toolbar {
             ToolbarItem {
-                Button("New Deck", systemImage: "plus") { naming = DeckNaming(deck: nil, name: "") }
+                Button("New Deck", systemImage: "plus") { creatingDeck = true }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .help("New Deck (⇧⌘N)")
+            }
+        }
+    }
+
+    /// Study while there is something to study; once every card is done, says so.
+    @ViewBuilder
+    private var studyLabel: some View {
+        let ready = library.outlook?.readyCount ?? 0
+        // Nothing to be done with before there is a deck.
+        if ready > 0 || library.outlook == nil || library.decks.isEmpty {
+            Label("Study", systemImage: "play.fill")
+                .badge(ready)
+        } else {
+            Label {
+                Text("All Done")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
         }
     }
@@ -135,7 +155,7 @@ struct MacRoot: View {
             switch selection {
             case .study, nil:
                 StudyView(library: library, scope: nil)
-                    .navigationTitle("Study")
+                    .navigationTitle((library.outlook?.readyCount ?? 1) > 0 || library.decks.isEmpty ? "Study" : "All Done")
             case .progress:
                 ProgressPage(library: library)
             case .trash:

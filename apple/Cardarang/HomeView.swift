@@ -28,16 +28,16 @@ struct HomeView: View {
                     searchFocused = false
                     path.append(.deck(card.deck, card: card.id))
                 }
-            } else if creating || !library.decks.isEmpty {
+            } else if !library.decks.isEmpty {
                 Section {
-                    DeckRows(library: library, creating: $creating)
+                    DeckRows(library: library)
                 }
             }
         }
         .overlay {
             if typed && results.isEmpty {
                 ContentUnavailableView.search(text: query)
-            } else if !typed && library.decks.isEmpty && !creating && library.outlook != nil {
+            } else if !typed && library.decks.isEmpty && library.outlook != nil {
                 ContentUnavailableView("No Decks", systemImage: "rectangle.stack",
                                        description: Text("Create a deck with +."))
             }
@@ -73,6 +73,9 @@ struct HomeView: View {
                     searchFocused = true
                 }
             }
+        }
+        .sheet(isPresented: $creating) {
+            NewDeckSheet(library: library)
         }
         .onChange(of: searching) { _, now in
             if now { Task { await loadCards() } }
@@ -133,14 +136,8 @@ private struct HomeToolbar: ToolbarContent {
         Button("Progress", systemImage: "chart.bar.xaxis") { path.append(.progress) }
     }
 
-    @ViewBuilder
     private var newDeck: some View {
-        // While a deck is named, the same place ends it, as in Notes.
-        if creating {
-            Button("Done", systemImage: "checkmark") { endEditing() }
-        } else {
-            Button("New Deck", systemImage: "plus") { creating = true }
-        }
+        Button("New Deck", systemImage: "plus") { creating = true }
     }
 
     /// In the tint, with how many cards a session would show; absent when there are none.

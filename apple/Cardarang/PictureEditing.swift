@@ -80,7 +80,7 @@ struct ResizeFrame: View {
                 .strokeBorder(.tint, lineWidth: 2.5)
                 .padding(-3)
             ForEach(Corner.allCases, id: \.self) { corner in
-                Handle(corner: corner)
+                Handle()
                     .position(corner.inward(CGPoint(x: corner.x * size.width, y: corner.y * size.height)))
                     .gesture(drag(corner))
             }
@@ -116,27 +116,24 @@ private enum Corner: CaseIterable {
     var x: CGFloat { self == .topLeading || self == .bottomLeading ? 0 : 1 }
     var y: CGFloat { self == .topLeading || self == .topTrailing ? 0 : 1 }
 
-    /// How far a handle's touch area sits inside the picture from its corner: a Mac takes no
-    /// clicks outside the picture's frame.
-    static let reach: CGFloat = 16
+    /// How far a handle's centre sits inside the picture from its corner: a Mac takes no clicks
+    /// outside the picture's frame, so the handle is drawn, and caught, inside it.
+    static let reach: CGFloat = 10
 
     func inward(_ point: CGPoint) -> CGPoint {
         CGPoint(x: point.x + (x == 0 ? Self.reach : -Self.reach), y: point.y + (y == 0 ? Self.reach : -Self.reach))
     }
 }
 
-/// A round white handle drawn on its corner, its touch area larger than it looks and mostly
-/// inside the picture.
+/// A round white handle just inside its corner, its touch area larger than it looks and centred
+/// on it.
 private struct Handle: View {
-    let corner: Corner
-
     var body: some View {
         Circle()
             .fill(.white)
             .overlay(Circle().strokeBorder(.tint, lineWidth: 2))
             .frame(width: 14, height: 14)
             .shadow(color: .black.opacity(0.2), radius: 1.5, y: 0.5)
-            .offset(x: corner.x == 0 ? -Corner.reach : Corner.reach, y: corner.y == 0 ? -Corner.reach : Corner.reach)
             .frame(width: 36, height: 36)
             .contentShape(.rect)
     }
@@ -164,7 +161,7 @@ struct CropFrame: View {
                 .position(x: frame.midX, y: frame.midY)
                 .gesture(move)
             ForEach(Corner.allCases, id: \.self) { corner in
-                Handle(corner: corner)
+                Handle()
                     .position(corner.inward(CGPoint(x: corner.x == 0 ? frame.minX : frame.maxX,
                                                     y: corner.y == 0 ? frame.minY : frame.maxY)))
                     .gesture(pull(corner))
