@@ -12,7 +12,7 @@ struct CardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SideView(side: card.front, font: .title2.weight(.semibold))
+            SideView(parts: SideView.parts(card.front), font: SideStyle.front.font)
             .padding(.horizontal, 24)
             // Room for the grade mark in the corner, only on a card that has one.
             .padding(.trailing, answer == nil ? 0 : 28)
@@ -20,7 +20,7 @@ struct CardView: View {
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider().padding(.horizontal, 24)
-            SideView(side: card.back, font: .title3)
+            SideView(parts: SideView.parts(card.back), font: SideStyle.back.font)
             .padding(24)
             // As on the deck page: the answer starts under the line and reads downward.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -66,10 +66,13 @@ extension Answer {
     var tint: Color { self == .knew ? .green : .orange }
 }
 
-/// A side as it is studied: its text and pictures in the order the core gives (ADR 0015).
-private struct SideView: View {
-    let side: Side
+/// A side as it is studied and as a deck page shows it outside editing: its text and pictures
+/// in the order the core gives (ADR 0015).
+struct SideView: View {
+    let parts: [SidePart]
     let font: Font
+    /// What a tap on a picture does; `nil` leaves taps to the card.
+    var tapPicture: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -78,13 +81,13 @@ private struct SideView: View {
                 case let .text(text):
                     MarkdownText(text).font(font)
                 case let .picture(id, width):
-                    MediaList(ids: [id], widths: width.map { [id: $0] } ?? [:])
+                    MediaList(ids: [id], widths: width.map { [id: $0] } ?? [:], tap: tapPicture)
                 }
             }
         }
     }
 
-    private var parts: [SidePart] {
+    static func parts(_ side: Side) -> [SidePart] {
         (try? sideParts(side: side)) ?? [.text(text: side.text)]
     }
 }

@@ -1,6 +1,6 @@
 # 0015 A picture has a place among the side's paragraphs
 
-- Status: accepted
+- Status: accepted; editing a side as blocks superseded by 0016
 - Date: 2026-12-07
 - Deciders: the owner (blocks, option II, over pictures inside the text; the build left to
   Claude), Claude
@@ -21,7 +21,8 @@ must not break, and the text stays Markdown that search and the Linux entries us
    store, but the text and media columns would be replaced, and a device on an older version
    would see an empty side.
 3. **A place per picture**: the text and the media list stay; each picture gets the number of
-   the text's paragraphs before it. Front ends show and edit the side as blocks built from it.
+   the text's paragraphs before it. Front ends show and edit the side as blocks built from it
+   (the Apple apps edit it as one text since ADR 0016).
 
 ## Decision
 

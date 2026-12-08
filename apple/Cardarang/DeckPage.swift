@@ -20,7 +20,7 @@ struct DeckPage: View {
     @State private var found: UUID?
     /// The card deleted last, while Undo is offered for it.
     @State private var deleted: Deleted?
-    @FocusState private var focus: CardField?
+    @State private var focus: CardField?
     /// The picture selected for resizing or cropping; writing ends it.
     @State private var picked: PickedPicture?
     /// The side a medium being picked goes to: the picker takes the focus away.
@@ -68,7 +68,6 @@ struct DeckPage: View {
             // new height: text runs top down, so front and back start there, above the keyboard.
             .onChange(of: focus) { _, field in
                 guard let field else { return }
-                picked = nil
                 let id = field.slot
                 Task {
                     try? await Task.sleep(for: .milliseconds(350))
@@ -230,7 +229,8 @@ struct DeckPage: View {
             // No swipe to delete: in a session a swipe grades a card, so here the
             // same gesture would mean something else; deleting is in the menu.
             .contextMenu {
-                if slot.card != nil {
+                // While the card is edited a long press selects text or lifts a picture.
+                if slot.card != nil, focus?.slot != slot.id {
                     // Only with somewhere to move to.
                     let others = library.decks.filter { $0.id != deckID }
                     if !others.isEmpty {
@@ -272,24 +272,22 @@ struct DeckPage: View {
 
     /// Formats the text being typed in.
     private func format(_ style: Formatting) {
-        guard let focus, let (slot, front) = slot(for: focus) else { return }
-        if front, slot.front.texts.indices.contains(focus.gap) {
-            style.apply(to: &slot.front.texts[focus.gap], selection: &slot.frontSelection)
-        } else if !front, slot.back.texts.indices.contains(focus.gap) {
-            style.apply(to: &slot.back.texts[focus.gap], selection: &slot.backSelection)
-        }
+        guard let (slot, front) = slot(for: focus) else { return }
+        slot.text(front: front).editor?.format(style)
     }
 
-    /// Adds the picked medium at the end of the side and gives the side its focus back.
+    /// Puts the picked medium where the cursor was and gives the side its focus back.
     private func attach(_ data: Data) async {
         guard let target = mediaTarget, let (slot, front) = slot(for: target),
               let id = await library.addMedia(data) else { return }
-        if front {
+        if let editor = slot.text(front: front).editor {
+            editor.insertPicture(id)
+        } else if front {
             slot.front.append(id)
         } else {
             slot.back.append(id)
         }
-        focus = target.at(gap: front ? slot.front.texts.count - 1 : slot.back.texts.count - 1)
+        focus = target
     }
 
     private var cardsHeader: String {

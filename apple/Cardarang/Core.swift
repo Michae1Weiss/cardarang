@@ -199,6 +199,9 @@ final class Library {
         await refresh()
     }
 
+    /// The file if it was looked up before.
+    func cachedMediaFile(_ id: String) -> MediaFile? { mediaFiles[id] }
+
     func mediaFile(_ id: String) async -> MediaFile? {
         if let file = mediaFiles[id] { return file }
         let file = await run { collection -> MediaFile? in

@@ -1,6 +1,7 @@
 // Bold, italic and underline while typing: the selection wrapped in the Markdown the core reads
 // (ADR 0007), or unwrapped when it already is. From the keyboard bar and Cmd+B / Cmd+I / Cmd+U.
 
+import Foundation
 import SwiftUI
 
 enum Formatting: CaseIterable {
@@ -38,34 +39,23 @@ enum Formatting: CaseIterable {
         }
     }
 
-    /// Wraps the selected text, or inserts the markers at the cursor and puts it between them;
-    /// with the markers already around the selection, removes them.
-    func apply(to text: inout String, selection: inout TextSelection?) {
+    /// The edit that wraps the selection, or puts the markers at the cursor with the cursor
+    /// between them; with the markers already around the selection, the edit that removes them.
+    /// Ranges in UTF-16 units, as the text views count.
+    func edit(_ text: NSString, selection: NSRange) -> (range: NSRange, text: String, selection: NSRange) {
         let (open, close) = markers
-        var range = text.endIndex..<text.endIndex
-        if case let .selection(selected) = selection?.indices {
-            range = selected
-        }
-        let lower = text.distance(from: text.startIndex, to: range.lowerBound)
-        let length = text.distance(from: range.lowerBound, to: range.upperBound)
-        let before = text[..<range.lowerBound]
-        let after = text[range.upperBound...]
+        let selected = text.substring(with: selection)
+        let before = text.substring(to: selection.location)
+        let after = text.substring(from: selection.upperBound)
+        let opening = (open as NSString).length
         // `*` inside `**` is bold, not italic: only a lone `*` counts as italic's marker.
         let wrapped = before.hasSuffix(open) && after.hasPrefix(close)
             && !(self == .italic && before.hasSuffix("**") && after.hasPrefix("**"))
         if wrapped {
-            text.removeSubrange(range.upperBound..<text.index(range.upperBound, offsetBy: close.count))
-            text.removeSubrange(text.index(range.lowerBound, offsetBy: -open.count)..<range.lowerBound)
-            select(lower - open.count, length, in: text, selection: &selection)
-        } else {
-            text.insert(contentsOf: close, at: range.upperBound)
-            text.insert(contentsOf: open, at: range.lowerBound)
-            select(lower + open.count, length, in: text, selection: &selection)
+            let range = NSRange(location: selection.location - opening,
+                                length: selection.length + opening + (close as NSString).length)
+            return (range, selected, NSRange(location: range.location, length: selection.length))
         }
-    }
-
-    private func select(_ offset: Int, _ length: Int, in text: String, selection: inout TextSelection?) {
-        let start = text.index(text.startIndex, offsetBy: offset)
-        selection = TextSelection(range: start..<text.index(start, offsetBy: length))
+        return (selection, open + selected + close, NSRange(location: selection.location + opening, length: selection.length))
     }
 }

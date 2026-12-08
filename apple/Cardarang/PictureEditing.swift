@@ -1,28 +1,12 @@
 // A picture on a card being edited (ADR 0014), as in Pages: a tap selects it, a corner drags its
 // width, a bar under it offers Crop, three sizes and Remove. Cropping happens in place, the part
-// cut away dimmed, and keeps a new file; the width is the card's.
+// cut away dimmed, and keeps a new file; the width is the card's. Drawn over the side's text
+// view, where the text view says the selected picture is.
 
 import SwiftUI
 
-/// What a side being edited lets one do with its media.
-struct MediaEdits {
-    /// The side's selected picture, if any.
-    var selected: String?
-    var select: (String?) -> Void
-    var remove: (String) -> Void
-    /// `nil` gives the picture back its own size.
-    var setWidth: (String, UInt32?) -> Void
-    /// The part to keep, in fractions of the picture, and the width it is shown at now, so the
-    /// part kept stays at the same scale.
-    var crop: (String, CGRect, CGFloat) -> Void
-    /// One step up or down, past a paragraph or a picture; false at either end.
-    var move: (String, Bool) -> Bool
-    var canMove: (String, Bool) -> Bool
-}
-
 /// The selected picture of a deck page: one at a time, on whichever side.
 struct PickedPicture: Equatable {
-    /// The side, at its first text.
     let field: CardField
     let id: String
 }
@@ -34,6 +18,53 @@ extension CGRect {
 extension MediaFile {
     /// A GIF or WebP may move; cropping would keep only its first frame.
     var isAnimatable: Bool { ["image/gif", "image/webp"].contains(media.mime) }
+}
+
+/// The frame, handles and bar of the selected picture, over the text view that draws it.
+struct PictureOverlay: View {
+    let picture: SelectedPicture
+    /// The width while a corner is dragged; `nil` when it is let go.
+    let resize: (CGFloat?) -> Void
+    let setWidth: (UInt32?) -> Void
+    /// The part to keep, in fractions of the picture, and the width it is shown at.
+    let crop: (CGRect, CGFloat) -> Void
+    let remove: () -> Void
+    @State private var resizing: CGFloat?
+    /// While cropping: the part kept, in fractions of the picture.
+    @State private var cropping: CGRect?
+
+    var body: some View {
+        let rect = picture.rect
+        VStack(alignment: .leading, spacing: 10) {
+            Group {
+                if let cropping {
+                    CropFrame(rect: Binding { cropping } set: { self.cropping = $0 }, size: rect.size)
+                } else {
+                    ResizeFrame(size: rect.size, aspect: picture.aspect, limit: picture.limit,
+                                resizing: $resizing) { width in
+                        setWidth(UInt32(width.rounded()))
+                    }
+                }
+            }
+            .frame(width: rect.width, height: rect.height)
+            if cropping != nil {
+                CropBar {
+                    cropping = nil
+                } done: {
+                    if let cropping { crop(cropping, rect.width) }
+                    cropping = nil
+                }
+            } else {
+                PictureBar(width: picture.width, shown: rect.width, limit: picture.limit, aspect: picture.aspect,
+                           canCrop: picture.canCrop, crop: { cropping = .unit }, setWidth: setWidth, remove: remove)
+            }
+        }
+        .padding(.leading, rect.minX)
+        .padding(.top, rect.minY)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: resizing) { _, width in resize(width) }
+        .onChange(of: picture.id) { cropping = nil }
+    }
 }
 
 /// Sizes offered as S, M and L: Small and Medium by the picture's longest side, so a tall
@@ -83,6 +114,8 @@ struct ResizeFrame: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(.tint, lineWidth: 2.5)
                 .padding(-3)
+                // A press inside goes to the text, which lifts the picture to move it.
+                .allowsHitTesting(false)
             ForEach(Corner.allCases, id: \.self) { corner in
                 Handle()
                     .position(corner.inward(CGPoint(x: corner.x * size.width, y: corner.y * size.height)))
@@ -207,8 +240,7 @@ struct CropFrame: View {
     }
 }
 
-/// Under a selected picture: Crop, Move Up and Down, the three sizes, back to its own size,
-/// Remove.
+/// Under a selected picture: Crop, the three sizes, back to its own size, Remove.
 struct PictureBar: View {
     let width: UInt32?
     /// The width it is shown at, and the width there is.
@@ -218,9 +250,6 @@ struct PictureBar: View {
     let aspect: CGFloat
     let canCrop: Bool
     let crop: () -> Void
-    let canMoveUp: Bool
-    let canMoveDown: Bool
-    let move: (_ up: Bool) -> Void
     let setWidth: (UInt32?) -> Void
     let remove: () -> Void
 
@@ -231,13 +260,6 @@ struct PictureBar: View {
                     .keyboardShortcut("k", modifiers: .command)
                 separator
             }
-            icon("Move Up", "arrow.up") { move(true) }
-                .keyboardShortcut(.upArrow, modifiers: .option)
-                .disabled(!canMoveUp)
-            icon("Move Down", "arrow.down") { move(false) }
-                .keyboardShortcut(.downArrow, modifiers: .option)
-                .disabled(!canMoveDown)
-            separator
             ForEach(PictureSize.allCases, id: \.self) { size in
                 let chosen = isChosen(size)
                 Button { setWidth(size.width(aspect: aspect)) } label: {

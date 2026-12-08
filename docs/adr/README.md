@@ -23,4 +23,5 @@ New record: copy [template.md](template.md), take the next number, add a row bel
 | [0012](0012-mac-app-from-the-same-views.md) | The Mac app: a second target of the same SwiftUI code, laid out as a Mac app | accepted |
 | [0013](0013-deck-colour-and-symbol.md) | A deck has a colour and a symbol, stored by name and synced like its name | accepted |
 | [0014](0014-picture-size-and-crop.md) | A picture's width belongs to the card; a crop is a new file | accepted |
-| [0015](0015-pictures-between-paragraphs.md) | A picture has a place among the side's paragraphs | accepted |
+| [0015](0015-pictures-between-paragraphs.md) | A picture has a place among the side's paragraphs | accepted; editing as blocks superseded by 0016 |
+| [0016](0016-a-side-is-edited-as-one-text.md) | A side is edited as one text, its pictures on lines of their own | accepted |

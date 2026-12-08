@@ -1,0 +1,284 @@
+// A side being edited as one text, as in Notes (ADR 0016): its Markdown with each medium as an
+// attachment character alone on its own line. Converts that text to and from a `SideDraft` and
+// to and from `Clip`, the form a piece of a side takes on the clipboard and in a drag.
+
+import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+typealias PlatformView = UIView
+typealias PlatformFont = UIFont
+typealias PlatformColor = UIColor
+#else
+import AppKit
+typealias PlatformView = NSView
+typealias PlatformFont = NSFont
+typealias PlatformColor = NSColor
+#endif
+
+/// The front's look or the back's, in a text view and as rendered Markdown.
+enum SideStyle {
+    case front, back
+
+    var font: Font { self == .front ? .title2.weight(.semibold) : .title3 }
+
+    var platformFont: PlatformFont {
+        #if canImport(UIKit)
+        let size = UIFont.preferredFont(forTextStyle: self == .front ? .title2 : .title3).pointSize
+        #else
+        let size = NSFont.preferredFont(forTextStyle: self == .front ? .title2 : .title3).pointSize
+        #endif
+        return .systemFont(ofSize: size, weight: self == .front ? .semibold : .regular)
+    }
+}
+
+/// Space kept under a selected picture for its bar.
+let pictureBarSpace: CGFloat = 54
+
+/// The object replacement character an attachment stands on.
+let attachmentCharacter: unichar = 0xFFFC
+
+/// A medium in a side's text. Its size follows the medium and the width given to it (ADR 0014);
+/// `resizing` replaces that width while a corner is dragged.
+final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
+    private(set) var mediaID: String
+    var width: UInt32?
+    var resizing: CGFloat?
+    private(set) var file: MediaFile?
+    /// The decoded file; `image` is NSTextAttachment's own.
+    var picture: PlatformImage? {
+        didSet { drawn = nil }
+    }
+    /// The picture as last drawn, at its size, so layout passes do not draw it again.
+    private var drawn: (size: CGSize, image: PlatformImage)?
+
+    init(id: String, width: UInt32?, file: MediaFile?) {
+        mediaID = id
+        self.width = width
+        self.file = file
+        super.init(data: nil, ofType: nil)
+        allowsTextAttachmentView = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func replace(id: String, width: UInt32?, file: MediaFile?) {
+        mediaID = id
+        self.width = width
+        self.file = file
+        picture = nil
+    }
+
+    func loaded(_ file: MediaFile) {
+        self.file = file
+    }
+
+    var isImage: Bool { (file?.media.kind ?? .image) == .image }
+
+    /// Height over width, from the file.
+    var aspect: CGFloat {
+        guard let media = file?.media else { return 0.75 }
+        return CGFloat(media.height ?? 3) / CGFloat(max(media.width ?? 4, 1))
+    }
+
+    /// The size it takes in a text `available` points wide.
+    func size(available: CGFloat) -> CGSize {
+        guard let media = file?.media else {
+            return CGSize(width: min(available, 120), height: 80)
+        }
+        switch media.kind {
+        case .image:
+            return PictureLayout.size(of: media, width: resizing ?? width.map(CGFloat.init), in: available)
+        case .audio:
+            return CGSize(width: 96, height: 34)
+        case .video:
+            let aspect = CGFloat(media.height ?? 9) / CGFloat(max(media.width ?? 16, 1))
+            let height = min(PictureLayout.maxHeight, available * aspect).rounded()
+            return CGSize(width: (height / max(aspect, 0.01)).rounded(), height: height)
+        }
+    }
+
+    override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: any NSTextLocation,
+                                   textContainer: NSTextContainer?, proposedLineFragment: CGRect,
+                                   position: CGPoint) -> CGRect {
+        var available = proposedLineFragment.width
+        if let textContainer, textContainer.size.width > 0 {
+            available = textContainer.size.width - 2 * textContainer.lineFragmentPadding
+        }
+        return CGRect(origin: .zero, size: size(available: max(available, 1)))
+    }
+
+    #if canImport(UIKit)
+    override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any] = [:],
+                        location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage? {
+        drawing(bounds.size)
+    }
+    #else
+    override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any] = [:],
+                        location: any NSTextLocation, textContainer: NSTextContainer?) -> NSImage? {
+        drawing(bounds.size)
+    }
+    #endif
+
+    /// The medium at `size`: a picture with round corners, a grey box until it is decoded; a
+    /// sound or video as its symbol on grey.
+    private func drawing(_ size: CGSize) -> PlatformImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        if let drawn, drawn.size == size { return drawn.image }
+        let rect = CGRect(origin: .zero, size: size)
+        let symbol = file?.media.kind == .audio ? "speaker.wave.2.fill" : file?.media.kind == .video ? "play.fill" : nil
+        #if canImport(UIKit)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: min(10, size.height / 2))
+            path.addClip()
+            if let picture, symbol == nil {
+                picture.draw(in: rect)
+            } else {
+                UIColor.tertiarySystemFill.setFill()
+                path.fill()
+                if let symbol, let mark = UIImage(systemName: symbol)?.withTintColor(.secondaryLabel) {
+                    let side = min(size.height * 0.5, 22)
+                    mark.draw(in: CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
+                }
+            }
+        }
+        #else
+        let image = NSImage(size: size, flipped: false) { [picture] _ in
+            let path = NSBezierPath(roundedRect: rect, xRadius: min(10, size.height / 2), yRadius: min(10, size.height / 2))
+            path.addClip()
+            if let picture, symbol == nil {
+                picture.draw(in: rect)
+            } else {
+                NSColor.quaternaryLabelColor.setFill()
+                path.fill()
+                if let symbol, let mark = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+                    let side = min(size.height * 0.5, 22)
+                    mark.draw(in: NSRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
+                }
+            }
+            return true
+        }
+        #endif
+        if picture != nil || symbol != nil { drawn = (size, image) }
+        return image
+    }
+}
+
+/// A piece of a side copied, cut or dragged: its text and media in order, the media by id, so a
+/// picture pasted keeps its width.
+struct Clip: Codable {
+    enum Piece: Codable {
+        case text(String)
+        case picture(id: String, width: UInt32?)
+    }
+
+    var pieces: [Piece] = []
+
+    /// The pasteboard type, inside the app only.
+    static let type = "my.w84.cardarang.side-piece"
+
+    init(_ text: NSAttributedString) {
+        let string = text.string as NSString
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if let picture = value as? PictureAttachment {
+                pieces.append(.picture(id: picture.mediaID, width: picture.width))
+            } else {
+                let piece = string.substring(with: range).replacingOccurrences(of: "\u{FFFC}", with: "")
+                if !piece.isEmpty { pieces.append(.text(piece)) }
+            }
+        }
+    }
+
+    init?(data: Data) {
+        guard let decoded = try? JSONDecoder().decode(Clip.self, from: data) else { return nil }
+        self = decoded
+    }
+
+    var data: Data { (try? JSONEncoder().encode(self)) ?? Data() }
+
+    /// The text alone, for other apps.
+    var plain: String {
+        pieces.compactMap { if case let .text(text) = $0 { text } else { nil } }.joined()
+    }
+
+    var pictures: [String] {
+        pieces.compactMap { if case let .picture(id, _) = $0 { id } else { nil } }
+    }
+
+    func attributed(_ attributes: [NSAttributedString.Key: Any],
+                    picture: (String, UInt32?) -> NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for piece in pieces {
+            switch piece {
+            case let .text(text): result.append(NSAttributedString(string: text, attributes: attributes))
+            case let .picture(id, width): result.append(picture(id, width))
+            }
+        }
+        return result
+    }
+}
+
+extension SideDraft {
+    /// The draft a side's text holds: the text between two pictures loses the line breaks that
+    /// put the pictures on lines of their own.
+    init(text: NSAttributedString) {
+        self.init(nil)
+        let string = text.string as NSString
+        var current = ""
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if let picture = value as? PictureAttachment {
+                texts[texts.count - 1] = current
+                pictures.append(Picture(id: picture.mediaID, width: picture.width))
+                texts.append("")
+                current = ""
+            } else {
+                current += string.substring(with: range).replacingOccurrences(of: "\u{FFFC}", with: "")
+            }
+        }
+        texts[texts.count - 1] = current
+        for index in texts.indices {
+            if index > 0, texts[index].hasPrefix("\n") { texts[index].removeFirst() }
+            if index < texts.count - 1, texts[index].hasSuffix("\n") { texts[index].removeLast() }
+        }
+    }
+
+    /// The side as one text: each picture on a line of its own, an empty text between two
+    /// pictures taking no line.
+    func text(_ attributes: [NSAttributedString.Key: Any],
+              picture: (Picture) -> NSAttributedString) -> NSAttributedString {
+        var lines: [NSAttributedString] = []
+        for (gap, text) in texts.enumerated() {
+            if !text.isEmpty || pictures.isEmpty {
+                lines.append(NSAttributedString(string: text, attributes: attributes))
+            }
+            if gap < pictures.count { lines.append(picture(pictures[gap])) }
+        }
+        let result = NSMutableAttributedString()
+        for (index, line) in lines.enumerated() {
+            if index > 0 { result.append(NSAttributedString(string: "\n", attributes: attributes)) }
+            result.append(line)
+        }
+        return result
+    }
+}
+
+/// How big a picture is drawn, on a card and in a side's text.
+enum PictureLayout {
+    /// At most this tall, so a portrait photo leaves room for the text.
+    static let maxHeight: CGFloat = 240
+
+    /// As Notes and Messages: its own shape, at most its own size in points, the width there is
+    /// and `maxHeight`; a width given to it replaces its own size and the height limit.
+    static func size(of media: Media, width chosen: CGFloat?, in available: CGFloat) -> CGSize {
+        // Two pixels a point, as a Mac screenshot: the same size on every screen, so a card looks
+        // alike on iPhone and Mac. The import drops the file's own resolution, if it had one.
+        let natural = CGSize(width: CGFloat(media.width ?? 800) / 2, height: CGFloat(media.height ?? 600) / 2)
+        guard natural.width > 0, natural.height > 0, available > 0 else { return .zero }
+        if let chosen {
+            let width = min(chosen, available).rounded()
+            return CGSize(width: width, height: (width * natural.height / natural.width).rounded())
+        }
+        let scale = min(1, available / natural.width, maxHeight / natural.height)
+        return CGSize(width: (natural.width * scale).rounded(), height: (natural.height * scale).rounded())
+    }
+}
