@@ -171,28 +171,40 @@ final class SideNSTextView: NSTextView {
 
     override func layout() {
         super.layout()
+        needsDisplay = true
         coordinator?.didLayout()
     }
 
-    /// A click on a picture selects it, and a drag from there moves it; a click on the picture
-    /// already selected is the text view's, which drags a selection or puts the cursor.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        coordinator?.drawPictures(in: dirtyRect)
+    }
+
+    /// A click on a picture selects it, and a drag from there moves it, selected before or not:
+    /// the text view's own press on a selected picture would select text from it.
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard let coordinator, let range = coordinator.pictureRange(at: point), selectedRange() != range else {
+        guard let coordinator, let range = coordinator.pictureRange(at: point) else {
             super.mouseDown(with: event)
             return
         }
         window?.makeFirstResponder(self)
-        coordinator.select(range)
+        if selectedRange() != range { coordinator.select(range) }
         guard let next = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]),
               next.type == .leftMouseDragged else { return }
         _ = dragSelection(with: next, offset: .zero, slideBack: true)
     }
 
+    /// Starts a drag and returns while it goes on; the drag ends in `draggingSession(_:endedAt:operation:)`.
     override func dragSelection(with event: NSEvent, offset mouseOffset: NSSize, slideBack: Bool) -> Bool {
         coordinator?.dragging(selectedRange())
-        defer { coordinator?.dragging(nil) }
         return super.dragSelection(with: event, offset: mouseOffset, slideBack: slideBack)
+    }
+
+    override func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
+                                  operation: NSDragOperation) {
+        super.draggingSession(session, endedAt: screenPoint, operation: operation)
+        coordinator?.dragging(nil)
     }
 
     /// A piece of this text dropped back into it moves through the coordinator, as the text
@@ -246,6 +258,10 @@ final class SideTextCoordinator: NSObject {
     private var movingWithin = false
     /// What is being dragged out of this text, while it is.
     private var dragSource: NSRange?
+    #if !canImport(UIKit)
+    /// The text view's selection colours, put aside while a picture is selected.
+    private var textHighlight: [NSAttributedString.Key: Any]?
+    #endif
     #if canImport(UIKit)
     private var pictureTap: UITapGestureRecognizer?
     private let menu = UIEditMenuInteraction(delegate: nil)
@@ -555,6 +571,14 @@ final class SideTextCoordinator: NSObject {
         let width = layout.textContainer?.size.width ?? found.width
         return CGRect(origin: found.origin, size: picture.size(available: width))
     }
+
+    #if !canImport(UIKit)
+    func drawPictures(in dirty: CGRect) {
+        for (range, picture) in pictures() {
+            if let rect = rect(of: picture, at: range), rect.intersects(dirty) { picture.draw(in: rect) }
+        }
+    }
+    #endif
 
     /// The picture under a point of the text view: images only, sound and video take their own taps.
     func pictureRange(at point: CGPoint) -> NSRange? {
@@ -875,7 +899,10 @@ final class SideTextCoordinator: NSObject {
             let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
             let style: NSParagraphStyle
             if let picture = picture(at: paragraph.location) {
-                style = picture.mediaID == barUnder ? Self.selectedStyle : Self.pictureStyle
+                // The bar floats over the text under a picture; only a last picture keeps room
+                // for it below, so the bar stays inside the side.
+                let last = paragraph.upperBound == string.length
+                style = picture.mediaID == barUnder && last ? Self.selectedStyle : Self.pictureStyle
             } else {
                 style = Self.textStyle
             }
@@ -915,6 +942,16 @@ final class SideTextCoordinator: NSObject {
         // its corners would catch a press meant to lift it.
         for case let display as UITextSelectionDisplayInteraction in textView.interactions {
             display.isActivated = selected == nil
+        }
+        #else
+        // The picture's frame stands for the selection: the text's square highlight behind it
+        // would show at its round corners.
+        if selected != nil, textHighlight == nil {
+            textHighlight = textView.selectedTextAttributes
+            textView.selectedTextAttributes = [.backgroundColor: NSColor.clear]
+        } else if selected == nil, let textHighlight {
+            textView.selectedTextAttributes = textHighlight
+            self.textHighlight = nil
         }
         #endif
         updateSelection()
@@ -1184,6 +1221,8 @@ extension SideTextCoordinator: NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        // The pictures are drawn by the text view itself, under the text it lays out.
+        textView?.needsDisplay = true
         if !applying { didChange() }
     }
 

@@ -32,7 +32,8 @@ enum SideStyle {
     }
 }
 
-/// Space kept under a selected picture for its bar.
+/// Space kept under a selected picture that ends its side, for its bar; elsewhere the bar
+/// floats over the text below.
 let pictureBarSpace: CGFloat = 54
 
 /// The object replacement character an attachment stands on.
@@ -57,6 +58,7 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
         self.width = width
         self.file = file
         super.init(data: nil, ofType: nil)
+        // Drawn as an image, so a press on it is the text view's: it selects or lifts it.
         allowsTextAttachmentView = false
     }
 
@@ -114,9 +116,11 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
         drawing(bounds.size)
     }
     #else
-    override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any] = [:],
-                        location: any NSTextLocation, textContainer: NSTextContainer?) -> NSImage? {
-        drawing(bounds.size)
+    /// Drawn by the text view itself (`SideNSTextView.draw`): an `NSTextView` with TextKit 2
+    /// asks an attachment for its image only now and then, and keeps the first one it got.
+    func draw(in rect: CGRect) {
+        drawing(rect.size)?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
+                                 respectFlipped: true, hints: nil)
     }
     #endif
 

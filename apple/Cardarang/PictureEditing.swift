@@ -111,7 +111,9 @@ struct ResizeFrame: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            // Round as the picture's corners (UIKit draws them continuous, AppKit circular),
+            // 3 points out.
+            RoundedRectangle(cornerRadius: 13, style: pictureCorners)
                 .strokeBorder(.tint, lineWidth: 2.5)
                 .padding(-3)
                 // A press inside goes to the text, which lifts the picture to move it.
@@ -143,6 +145,12 @@ struct ResizeFrame: View {
             }
     }
 }
+
+#if canImport(UIKit)
+private let pictureCorners = RoundedCornerStyle.continuous
+#else
+private let pictureCorners = RoundedCornerStyle.circular
+#endif
 
 /// The smallest width a picture can be dragged to; the core refuses less.
 private let minPictureWidth: UInt32 = 40
