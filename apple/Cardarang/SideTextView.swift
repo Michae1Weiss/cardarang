@@ -625,6 +625,9 @@ final class SideTextCoordinator: NSObject {
         textView?.needsDisplay = true
         #endif
         parent.model.version += 1
+        // The frame follows at once, not a pass later, or it trails the picture.
+        layout.ensureLayout(for: textRange)
+        updateSelection()
         didLayout()
     }
 

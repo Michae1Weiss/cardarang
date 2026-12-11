@@ -38,7 +38,13 @@ struct PictureOverlay: View {
     @State private var barHeight: CGFloat = 0
 
     var body: some View {
-        let rect = picture.rect
+        // While a corner is dragged the frame takes its size from the drag, as the text view
+        // draws the picture in the same pass: waiting for the text view's layout would leave it
+        // a step behind the picture.
+        let rect = resizing.map { width in
+            let width = min(width, picture.limit).rounded()
+            return CGRect(origin: picture.rect.origin, size: CGSize(width: width, height: (width * picture.aspect).rounded()))
+        } ?? picture.rect
         let barTop = min(rect.maxY + 10, barBottom - barHeight)
         ZStack(alignment: .topLeading) {
             Group {
@@ -71,8 +77,8 @@ struct PictureOverlay: View {
             // Its round end out in the side's margin, so the text under the bar does not show
             // beside it.
             .offset(x: rect.minX - 10, y: barTop)
-            .opacity(barHidden ? 0 : 1)
-            .animation(.easeOut(duration: 0.15), value: barHidden)
+            .opacity(barHidden || resizing != nil ? 0 : 1)
+            .animation(.easeOut(duration: 0.15), value: barHidden || resizing != nil)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: resizing) { _, width in resize(width) }
