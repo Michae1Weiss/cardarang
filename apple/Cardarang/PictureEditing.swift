@@ -23,6 +23,9 @@ extension MediaFile {
 /// The frame, handles and bar of the selected picture, over the text view that draws it.
 struct PictureOverlay: View {
     let picture: SelectedPicture
+    /// The lowest the bar may reach, in the text view's coordinates.
+    let barBottom: CGFloat
+    let barHidden: Bool
     /// The width while a corner is dragged; `nil` when it is let go.
     let resize: (CGFloat?) -> Void
     let setWidth: (UInt32?) -> Void
@@ -32,10 +35,12 @@ struct PictureOverlay: View {
     @State private var resizing: CGFloat?
     /// While cropping: the part kept, in fractions of the picture.
     @State private var cropping: CGRect?
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
         let rect = picture.rect
-        VStack(alignment: .leading, spacing: 10) {
+        let barTop = min(rect.maxY + 10, barBottom - barHeight)
+        ZStack(alignment: .topLeading) {
             Group {
                 if let cropping {
                     CropFrame(rect: Binding { cropping } set: { self.cropping = $0 }, size: rect.size)
@@ -47,20 +52,28 @@ struct PictureOverlay: View {
                 }
             }
             .frame(width: rect.width, height: rect.height)
-            if cropping != nil {
-                CropBar {
-                    cropping = nil
-                } done: {
-                    if let cropping { crop(cropping, rect.width) }
-                    cropping = nil
+            .padding(.leading, rect.minX)
+            .padding(.top, rect.minY)
+            Group {
+                if cropping != nil {
+                    CropBar {
+                        cropping = nil
+                    } done: {
+                        if let cropping { crop(cropping, rect.width) }
+                        cropping = nil
+                    }
+                } else {
+                    PictureBar(width: picture.width, shown: rect.width, limit: picture.limit, aspect: picture.aspect,
+                               canCrop: picture.canCrop, crop: { cropping = .unit }, setWidth: setWidth, remove: remove)
                 }
-            } else {
-                PictureBar(width: picture.width, shown: rect.width, limit: picture.limit, aspect: picture.aspect,
-                           canCrop: picture.canCrop, crop: { cropping = .unit }, setWidth: setWidth, remove: remove)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // Its round end out in the side's margin, so the text under the bar does not show
+            // beside it.
+            .offset(x: rect.minX - 10, y: barTop)
+            .opacity(barHidden ? 0 : 1)
+            .animation(.easeOut(duration: 0.15), value: barHidden)
         }
-        .padding(.leading, rect.minX)
-        .padding(.top, rect.minY)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: resizing) { _, width in resize(width) }
         .onChange(of: picture.id) { cropping = nil }
@@ -248,6 +261,19 @@ struct CropFrame: View {
     }
 }
 
+extension View {
+    /// The background of a picture's bars: they lie over the text below the picture, which must
+    /// not show through.
+    func raisedCapsule() -> some View {
+        background {
+            Capsule()
+                .fill(Color.raisedSurface)
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 2)
+        }
+        .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 0.5) }
+    }
+}
+
 /// Under a selected picture: Crop, the three sizes, back to its own size, Remove.
 struct PictureBar: View {
     let width: UInt32?
@@ -292,7 +318,7 @@ struct PictureBar: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 6)
         .frame(height: 40)
-        .glassCapsule()
+        .raisedCapsule()
     }
 
     private func isChosen(_ size: PictureSize) -> Bool {
@@ -337,6 +363,6 @@ struct CropBar: View {
         .buttonStyle(.plain)
         .frame(height: 40)
         .padding(.horizontal, 4)
-        .glassCapsule()
+        .raisedCapsule()
     }
 }

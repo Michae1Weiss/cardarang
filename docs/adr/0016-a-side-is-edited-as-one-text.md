@@ -44,6 +44,10 @@ Option 2.
 - The picture tools of ADR 0014 stay: a tap or click selects a picture, the bar under it offers
   Crop, S, M, L, Original Size and Remove, corners drag its width. Move Up and Move Down, and
   their Option-arrow keys, are gone: a picture moves by dragging, or by cut and paste.
+- A side keeps its layout when it is edited: text and pictures stand as far apart, and lines of
+  text as high, as in the rendered side, and selecting a picture moves nothing. Its bar floats
+  over the text under the picture, or over the picture's foot where the side ends there, and
+  hides while something is dragged.
 - An animated GIF or WebP is still while edited; it moves again when the side is shown.
 
 ## Consequences

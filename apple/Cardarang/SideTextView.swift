@@ -17,6 +17,8 @@ import AppKit
 final class SideTextModel {
     /// The selected picture, while the side has the focus.
     var selection: SelectedPicture?
+    /// Set while a piece of the text is dragged: a selected picture's bar would be in the way.
+    var dragging = false
     /// Counts layout changes the text cannot show SwiftUI: a picture loaded or resized.
     var version = 0
     @ObservationIgnored weak var editor: SideTextCoordinator?
@@ -251,13 +253,15 @@ final class SideTextCoordinator: NSObject {
     private var shown: SideDraft
     /// Set while the coordinator edits the text itself, so its own edits pass unchecked.
     private var applying = false
-    /// The picture with its bar's space kept under it.
-    private var barUnder: String?
+    /// The selected picture, which shows its frame and bar.
+    private var framed: String?
     /// Set while a piece of this text is dropped back into it: the text view puts the piece in
     /// before it takes the original out, so a picture is briefly there twice.
     private var movingWithin = false
     /// What is being dragged out of this text, while it is.
-    private var dragSource: NSRange?
+    private var dragSource: NSRange? {
+        didSet { parent.model.dragging = dragSource != nil }
+    }
     #if !canImport(UIKit)
     /// The text view's selection colours, put aside while a picture is selected.
     private var textHighlight: [NSAttributedString.Key: Any]?
@@ -287,28 +291,42 @@ final class SideTextCoordinator: NSObject {
         #endif
     }
 
-    private static let textStyle = NSParagraphStyle()
-    private static let pictureStyle: NSParagraphStyle = {
+    // The parts of a side as far apart as `SideView` puts them, so a side keeps its layout when
+    // it is edited: 12 points between a picture and text, 8 between two paragraphs of text, and
+    // the text style's leading between two lines of one. TextKit puts that leading above every
+    // line of text, the first of a paragraph too, so what comes before one gives it back.
+
+    private var leading: CGFloat { parent.style.lineSpacing }
+
+    private var textStyle: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.paragraphSpacingBefore = 4
-        style.paragraphSpacing = 8
+        style.lineSpacing = leading
         return style
-    }()
-    private static let selectedStyle: NSParagraphStyle = {
+    }
+
+    private func pictureStyle(first: Bool) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.paragraphSpacingBefore = 4
-        style.paragraphSpacing = 8 + pictureBarSpace
+        style.paragraphSpacingBefore = first ? 0 : 12
+        style.paragraphSpacing = 12 - leading
         return style
-    }()
+    }
+
+    /// An empty line between two paragraphs of text.
+    private var paragraphGapStyle: NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = 8 - leading
+        style.maximumLineHeight = 8 - leading
+        return style
+    }
 
     private var attributes: [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: textColor, .paragraphStyle: Self.textStyle]
+        [.font: font, .foregroundColor: textColor, .paragraphStyle: textStyle]
     }
 
     private func pictureText(_ id: String, width: UInt32?) -> NSAttributedString {
         let picture = PictureAttachment(id: id, width: width, file: library.cachedMediaFile(id))
         let text = NSMutableAttributedString(attachment: picture)
-        text.addAttributes([.font: font, .paragraphStyle: Self.pictureStyle], range: NSRange(location: 0, length: 1))
+        text.addAttributes([.font: font, .paragraphStyle: pictureStyle(first: false)], range: NSRange(location: 0, length: 1))
         load(picture)
         return text
     }
@@ -507,10 +525,7 @@ final class SideTextCoordinator: NSObject {
             textView?.inputView = nil
         }
         #endif
-        if barUnder != nil {
-            barUnder = nil
-            restyle()
-        }
+        framed = nil
         if parent.model.selection != nil { parent.model.selection = nil }
     }
 
@@ -633,7 +648,7 @@ final class SideTextCoordinator: NSObject {
         load(picture)
         invalidate(picture)
         didChange()
-        if barUnder == id { barUnder = new }
+        if framed == id { framed = new }
         updateSelection()
     }
 
@@ -898,13 +913,12 @@ final class SideTextCoordinator: NSObject {
         while location < string.length {
             let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
             let style: NSParagraphStyle
-            if let picture = picture(at: paragraph.location) {
-                // The bar floats over the text under a picture; only a last picture keeps room
-                // for it below, so the bar stays inside the side.
-                let last = paragraph.upperBound == string.length
-                style = picture.mediaID == barUnder && last ? Self.selectedStyle : Self.pictureStyle
+            if picture(at: paragraph.location) != nil {
+                style = pictureStyle(first: paragraph.location == 0)
+            } else if isParagraphGap(paragraph, in: string) {
+                style = paragraphGapStyle
             } else {
-                style = Self.textStyle
+                style = textStyle
             }
             let current = storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
             if current != style { changes.append((paragraph, style)) }
@@ -916,16 +930,23 @@ final class SideTextCoordinator: NSObject {
         storage.endEditing()
     }
 
+    /// An empty line with text right above and below it, which Markdown shows as the space
+    /// between two paragraphs.
+    private func isParagraphGap(_ paragraph: NSRange, in string: NSString) -> Bool {
+        guard paragraph.length == 1, paragraph.location > 0, paragraph.upperBound < string.length else { return false }
+        let above = string.paragraphRange(for: NSRange(location: paragraph.location - 1, length: 0))
+        let below = string.paragraphRange(for: NSRange(location: paragraph.upperBound, length: 0))
+        return above.length > 1 && below.length > 0 && string.character(at: below.location) != 10
+            && picture(at: above.location) == nil && picture(at: below.location) == nil
+    }
+
     private func selectionChanged() {
         guard let textView else { return }
         textView.typingAttributes = attributes
         let range = selectedRange
         let selected = isFocused && range.length == 1 ? picture(at: range.location) : nil
         let bar = selected?.isImage == true ? selected?.mediaID : nil
-        if bar != barUnder {
-            barUnder = bar
-            restyle()
-        }
+        framed = bar
         if let selected {
             let pick = PickedPicture(field: field, id: selected.mediaID)
             if parent.picked != pick { parent.picked = pick }
@@ -959,7 +980,7 @@ final class SideTextCoordinator: NSObject {
 
     private func updateSelection() {
         var selection: SelectedPicture?
-        if let id = barUnder, isFocused, let (range, picture) = pictures().first(where: { $0.1.mediaID == id }),
+        if let id = framed, isFocused, let (range, picture) = pictures().first(where: { $0.1.mediaID == id }),
            let rect = rect(of: picture, at: range) {
             selection = SelectedPicture(
                 id: id, rect: rect, limit: textView?.textLayoutManager?.textContainer?.size.width ?? rect.width,

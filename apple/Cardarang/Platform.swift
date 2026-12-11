@@ -85,6 +85,18 @@ extension Color {
         #endif
     }
 
+    /// A bar raised over a card, as a menu is: lighter than the card in the dark, white with a
+    /// shadow in the light, never see-through.
+    static var raisedSurface: Color {
+        #if canImport(UIKit)
+        Color(.tertiarySystemBackground)
+        #else
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.23, alpha: 1) : .white
+        })
+        #endif
+    }
+
     /// The hairline of a dashed empty card.
     static var hairline: Color {
         #if canImport(UIKit)

@@ -23,18 +23,17 @@ enum SideStyle {
     var font: Font { self == .front ? .title2.weight(.semibold) : .title3 }
 
     var platformFont: PlatformFont {
-        #if canImport(UIKit)
-        let size = UIFont.preferredFont(forTextStyle: self == .front ? .title2 : .title3).pointSize
-        #else
-        let size = NSFont.preferredFont(forTextStyle: self == .front ? .title2 : .title3).pointSize
-        #endif
-        return .systemFont(ofSize: size, weight: self == .front ? .semibold : .regular)
+        .systemFont(ofSize: textStyleFont.pointSize, weight: self == .front ? .semibold : .regular)
+    }
+
+    /// The space the text style puts between two lines on top of the font's own height, as
+    /// `font` lays out a paragraph; `platformFont` has none.
+    var lineSpacing: CGFloat { textStyleFont.leading }
+
+    private var textStyleFont: PlatformFont {
+        .preferredFont(forTextStyle: self == .front ? .title2 : .title3)
     }
 }
-
-/// Space kept under a selected picture that ends its side, for its bar; elsewhere the bar
-/// floats over the text below.
-let pictureBarSpace: CGFloat = 54
 
 /// The object replacement character an attachment stands on.
 let attachmentCharacter: unichar = 0xFFFC
@@ -107,7 +106,9 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
         if let textContainer, textContainer.size.width > 0 {
             available = textContainer.size.width - 2 * textContainer.lineFragmentPadding
         }
-        return CGRect(origin: .zero, size: size(available: max(available, 1)))
+        // On the line's bottom, not its baseline: no gap for the font's descent under it.
+        let descent = (attributes[.font] as? PlatformFont)?.descender ?? 0
+        return CGRect(origin: CGPoint(x: 0, y: descent), size: size(available: max(available, 1)))
     }
 
     #if canImport(UIKit)

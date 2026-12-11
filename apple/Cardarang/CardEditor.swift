@@ -93,6 +93,7 @@ private struct SideEditor: View {
     let crop: (String, CGRect, CGFloat) -> Void
     @Environment(Library.self) private var library
     @State private var dropping = false
+    @State private var textHeight: CGFloat = 0
 
     /// The text view shows while the side has the focus, and while it is empty, for its
     /// placeholder; else the side's Markdown, laid over it.
@@ -112,9 +113,13 @@ private struct SideEditor: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
                 .overlay(alignment: .topLeading) {
                     if picked?.field == field, let selection = model.selection, selection.id == picked?.id {
-                        PictureOverlay(picture: selection,
+                        // The bar under the picture as far as the side's own bottom margin
+                        // goes, over the picture's foot where it ends the side: selecting a
+                        // picture moves nothing.
+                        PictureOverlay(picture: selection, barBottom: textHeight + 18 - 6, barHidden: model.dragging,
                                        resize: { model.editor?.setResizing(selection.id, $0) },
                                        setWidth: { model.editor?.setWidth(selection.id, $0) },
                                        crop: { unit, shown in crop(selection.id, unit, shown) },
