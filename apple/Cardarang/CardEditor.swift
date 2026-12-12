@@ -123,7 +123,8 @@ private struct SideEditor: View {
                                        resize: { model.editor?.setResizing(selection.id, $0) },
                                        setWidth: { model.editor?.setWidth(selection.id, $0) },
                                        crop: { unit, shown in crop(selection.id, unit, shown) },
-                                       remove: { model.editor?.remove(selection.id) })
+                                       remove: { model.editor?.remove(selection.id) },
+                                       pointerZones: { model.editor?.setPointerZones(bar: $0, frame: $1) })
                     }
                 }
             if !editing {

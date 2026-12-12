@@ -142,6 +142,28 @@ extension SideTextView: NSViewRepresentable {
 
 final class SideNSTextView: NSTextView {
     weak var coordinator: SideTextCoordinator?
+    /// Parts of the text view under the picture's bar and handles, and the pointer each shows.
+    var pointerZones: [(CGRect, NSCursor)] = [] {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
+
+    private func zoneCursor(_ event: NSEvent) -> NSCursor? {
+        let point = convert(event.locationInWindow, from: nil)
+        return pointerZones.first { $0.0.contains(point) }?.1
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for (rect, cursor) in pointerZones { addCursorRect(rect, cursor: cursor) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if let cursor = zoneCursor(event) { cursor.set() } else { super.cursorUpdate(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if let cursor = zoneCursor(event) { cursor.set() } else { super.mouseMoved(with: event) }
+    }
 
     /// The height the text takes at `width`, at least one line.
     func height(for width: CGFloat) -> CGFloat {
@@ -648,6 +670,27 @@ final class SideTextCoordinator: NSObject {
         didLayout()
     }
 
+    /// Where the selected picture's bar and corners are, in the text view: a Mac shows the
+    /// arrow and resize pointers there, not the text's I-beam under them.
+    func setPointerZones(bar: CGRect?, frame: CGRect?) {
+        #if os(macOS)
+        var zones: [(CGRect, NSCursor)] = []
+        if let bar { zones.append((bar, .arrow)) }
+        if let frame {
+            let corners: [(CGFloat, CGFloat, NSCursor.FrameResizePosition)] = [
+                (0, 0, .topLeft), (1, 0, .topRight), (0, 1, .bottomLeft), (1, 1, .bottomRight),
+            ]
+            for (x, y, position) in corners {
+                let point = CGPoint(x: frame.minX + x * frame.width + (x == 0 ? 10 : -10),
+                                    y: frame.minY + y * frame.height + (y == 0 ? 10 : -10))
+                zones.append((CGRect(x: point.x - 11, y: point.y - 11, width: 22, height: 22),
+                              .frameResize(position: position, directions: .all)))
+            }
+        }
+        (textView as? SideNSTextView)?.pointerZones = zones
+        #endif
+    }
+
     func setResizing(_ id: String, _ width: CGFloat?) {
         guard let picture = pictures().first(where: { $0.1.mediaID == id })?.1 else { return }
         picture.resizing = width
@@ -720,7 +763,9 @@ final class SideTextCoordinator: NSObject {
 
     /// Whether the text view may make a change as it is; else the coordinator makes it.
     private func shouldChange(_ range: NSRange, _ text: String) -> Bool {
-        if applying || hasMarkedText { return true }
+        // Undo puts a removed picture back as its character: not a paste to be cleaned.
+        let undoing = (textView?.undoManager?.isUndoing ?? false) || (textView?.undoManager?.isRedoing ?? false)
+        if applying || hasMarkedText || undoing { return true }
         if field.isFront, text.contains(where: \.isNewline) {
             // The front is one line: Return goes on to the back, as in a form.
             if text == "\n" || text == "\r" {

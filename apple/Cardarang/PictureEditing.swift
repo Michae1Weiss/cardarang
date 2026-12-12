@@ -32,10 +32,12 @@ struct PictureOverlay: View {
     /// The part to keep, in fractions of the picture, and the width it is shown at.
     let crop: (CGRect, CGFloat) -> Void
     let remove: () -> Void
+    /// Where the bar and the frame are now, `nil` for what is not shown.
+    let pointerZones: (CGRect?, CGRect?) -> Void
     @State private var resizing: CGFloat?
     /// While cropping: the part kept, in fractions of the picture.
     @State private var cropping: CGRect?
-    @State private var barHeight: CGFloat = 0
+    @State private var barSize: CGSize = .zero
 
     var body: some View {
         // While a corner is dragged the frame takes its size from the drag, as the text view
@@ -45,7 +47,9 @@ struct PictureOverlay: View {
             let width = min(width, picture.limit).rounded()
             return CGRect(origin: picture.rect.origin, size: CGSize(width: width, height: (width * picture.aspect).rounded()))
         } ?? picture.rect
-        let barTop = min(rect.maxY + 10, barBottom - barHeight)
+        let barTop = min(rect.maxY + 10, barBottom - barSize.height)
+        let barShown = !(barHidden || resizing != nil)
+        let barFrame = CGRect(origin: CGPoint(x: rect.minX - 10, y: barTop), size: barSize)
         ZStack(alignment: .topLeading) {
             if resizing != nil {
                 // The picture itself while it is resized, so it and its frame change together.
@@ -79,14 +83,18 @@ struct PictureOverlay: View {
                                canCrop: picture.canCrop, crop: { cropping = .unit }, setWidth: setWidth, remove: remove)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
             // Its round end out in the side's margin, so the text under the bar does not show
             // beside it.
             .offset(x: rect.minX - 10, y: barTop)
-            .opacity(barHidden || resizing != nil ? 0 : 1)
-            .animation(.easeOut(duration: 0.15), value: barHidden || resizing != nil)
+            .opacity(barShown ? 1 : 0)
+            .animation(.easeOut(duration: 0.15), value: barShown)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: [barShown ? barFrame : nil, cropping == nil ? rect : nil], initial: true) { _, zones in
+            pointerZones(zones[0], zones[1])
+        }
+        .onDisappear { pointerZones(nil, nil) }
         .onChange(of: resizing) { _, width in resize(width) }
         .onChange(of: picture.id) { cropping = nil }
     }
@@ -350,7 +358,7 @@ struct PictureBar: View {
             icon("Remove", "trash", role: .destructive, action: remove)
                 .keyboardShortcut(.delete, modifiers: [])
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarButtonStyle())
         .padding(.horizontal, 6)
         .frame(height: 40)
         .raisedCapsule()
@@ -368,13 +376,36 @@ struct PictureBar: View {
 
     private func icon(_ title: String, _ systemImage: String, role: ButtonRole? = nil,
                       action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: systemImage, role: role, action: action)
-            .labelStyle(.iconOnly)
-            .font(.body.weight(.medium))
-            .foregroundStyle(role == .destructive ? Color.red : .primary)
-            .frame(width: 36, height: 30)
-            .contentShape(.rect)
-            .help(title)
+        Button(role: role, action: action) {
+            Label(title, systemImage: systemImage)
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.medium))
+                .foregroundStyle(role == .destructive ? Color.red : .primary)
+                .frame(width: 36, height: 30)
+                .contentShape(.capsule)
+        }
+        .help(title)
+    }
+}
+
+/// A button of a floating bar: a soft capsule behind it under the pointer, darker while
+/// pressed, as the buttons of a Mac toolbar.
+struct BarButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        BarButton(configuration: configuration)
+    }
+
+    private struct BarButton: View {
+        let configuration: Configuration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .background(Color.primary.opacity(configuration.isPressed ? 0.14 : hovering ? 0.07 : 0),
+                            in: .capsule)
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+        }
     }
 }
 
@@ -385,17 +416,20 @@ struct CropBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button("Cancel", action: cancel)
-                .keyboardShortcut(.cancelAction)
-                .padding(.horizontal, 12)
+            Button(action: cancel) {
+                Text("Cancel").padding(.horizontal, 12).frame(height: 30).contentShape(.capsule)
+            }
+            .keyboardShortcut(.cancelAction)
             Divider().frame(height: 18)
-            Button("Crop", action: done)
-                .keyboardShortcut(.defaultAction)
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 12)
+            Button(action: done) {
+                Text("Crop")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 12).frame(height: 30).contentShape(.capsule)
+            }
+            .keyboardShortcut(.defaultAction)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarButtonStyle())
         .frame(height: 40)
         .padding(.horizontal, 4)
         .raisedCapsule()
