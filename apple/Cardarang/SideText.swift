@@ -1,5 +1,6 @@
 // A side being edited as one text, as in Notes (ADR 0016): its Markdown with each medium as an
-// attachment character alone on its own line. Converts that text to and from a `SideDraft` and
+// attachment character on a line without text, pictures on one line making a row (ADR 0017).
+// Converts that text to and from a `SideDraft` and
 // to and from `Clip`, the form a piece of a side takes on the clipboard and in a drag.
 
 import SwiftUI
@@ -44,13 +45,17 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     private(set) var mediaID: String
     var width: UInt32?
     var resizing: CGFloat?
+    /// Empty space after it, before the next medium in its row: TextKit leaves kerning out
+    /// between attachments.
+    var trailing: CGFloat = 0
     private(set) var file: MediaFile?
     /// The decoded file; `image` is NSTextAttachment's own.
     var picture: PlatformImage? {
         didSet { drawn = nil }
     }
-    /// The picture as last drawn, at its size, so layout passes do not draw it again.
-    private var drawn: (size: CGSize, image: PlatformImage)?
+    /// The picture as last drawn, at its size and with its space after it, so layout passes do
+    /// not draw it again.
+    private var drawn: (size: CGSize, trailing: CGFloat, image: PlatformImage)?
 
     init(id: String, width: UInt32?, file: MediaFile?) {
         mediaID = id
@@ -93,9 +98,7 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
         case .audio:
             return CGSize(width: 96, height: 34)
         case .video:
-            let aspect = CGFloat(media.height ?? 9) / CGFloat(max(media.width ?? 16, 1))
-            let height = min(PictureLayout.maxHeight, available * aspect).rounded()
-            return CGSize(width: (height / max(aspect, 0.01)).rounded(), height: height)
+            return PictureLayout.videoSize(of: media, in: available)
         }
     }
 
@@ -108,13 +111,14 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
         }
         // On the line's bottom, not its baseline: no gap for the font's descent under it.
         let descent = (attributes[.font] as? PlatformFont)?.descender ?? 0
-        return CGRect(origin: CGPoint(x: 0, y: descent), size: size(available: max(available, 1)))
+        let size = size(available: max(available, 1))
+        return CGRect(x: 0, y: descent, width: size.width + trailing, height: size.height)
     }
 
     #if canImport(UIKit)
     override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any] = [:],
                         location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage? {
-        drawing(bounds.size)
+        drawing(CGSize(width: bounds.width - trailing, height: bounds.height), trailing: trailing)
     }
     #else
     /// Drawn by the text view itself (`SideNSTextView.draw`): an `NSTextView` with TextKit 2
@@ -126,14 +130,14 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     #endif
 
     /// The medium at `size`: a picture with round corners, a grey box until it is decoded; a
-    /// sound or video as its symbol on grey.
-    private func drawing(_ size: CGSize) -> PlatformImage? {
+    /// sound or video as its symbol on grey. `trailing` points of nothing follow it.
+    private func drawing(_ size: CGSize, trailing: CGFloat = 0) -> PlatformImage? {
         guard size.width > 0, size.height > 0 else { return nil }
-        if let drawn, drawn.size == size { return drawn.image }
+        if let drawn, drawn.size == size, drawn.trailing == trailing { return drawn.image }
         let rect = CGRect(origin: .zero, size: size)
         let symbol = file?.media.kind == .audio ? "speaker.wave.2.fill" : file?.media.kind == .video ? "play.fill" : nil
         #if canImport(UIKit)
-        let image = UIGraphicsImageRenderer(size: size).image { _ in
+        let image = UIGraphicsImageRenderer(size: CGSize(width: size.width + trailing, height: size.height)).image { _ in
             let path = UIBezierPath(roundedRect: rect, cornerRadius: min(10, size.height / 2))
             path.addClip()
             if let picture, symbol == nil {
@@ -164,7 +168,7 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
             return true
         }
         #endif
-        if picture != nil || symbol != nil { drawn = (size, image) }
+        if picture != nil || symbol != nil { drawn = (size, trailing, image) }
         return image
     }
 }
@@ -225,7 +229,8 @@ struct Clip: Codable {
 
 extension SideDraft {
     /// The draft a side's text holds: the text between two pictures loses the line breaks that
-    /// put the pictures on lines of their own.
+    /// put the pictures on lines of their own, and a picture with nothing between it and the one
+    /// before stands beside it.
     init(text: NSAttributedString) {
         self.init(nil)
         let string = text.string as NSString
@@ -233,7 +238,8 @@ extension SideDraft {
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             if let picture = value as? PictureAttachment {
                 texts[texts.count - 1] = current
-                pictures.append(Picture(id: picture.mediaID, width: picture.width))
+                let beside = current.isEmpty && !pictures.isEmpty
+                pictures.append(Picture(id: picture.mediaID, width: picture.width, beside: beside))
                 texts.append("")
                 current = ""
             } else {
@@ -247,16 +253,21 @@ extension SideDraft {
         }
     }
 
-    /// The side as one text: each picture on a line of its own, an empty text between two
-    /// pictures taking no line.
+    /// The side as one text: each row of pictures on a line of its own, an empty text between
+    /// two pictures taking no line.
     func text(_ attributes: [NSAttributedString.Key: Any],
               picture: (Picture) -> NSAttributedString) -> NSAttributedString {
-        var lines: [NSAttributedString] = []
+        var lines: [NSMutableAttributedString] = []
         for (gap, text) in texts.enumerated() {
             if !text.isEmpty || pictures.isEmpty {
-                lines.append(NSAttributedString(string: text, attributes: attributes))
+                lines.append(NSMutableAttributedString(string: text, attributes: attributes))
             }
-            if gap < pictures.count { lines.append(picture(pictures[gap])) }
+            guard gap < pictures.count else { continue }
+            if pictures[gap].beside, gap > 0, text.isEmpty, let row = lines.last {
+                row.append(picture(pictures[gap]))
+            } else {
+                lines.append(NSMutableAttributedString(attributedString: picture(pictures[gap])))
+            }
         }
         let result = NSMutableAttributedString()
         for (index, line) in lines.enumerated() {
@@ -271,6 +282,9 @@ extension SideDraft {
 enum PictureLayout {
     /// At most this tall, so a portrait photo leaves room for the text.
     static let maxHeight: CGFloat = 240
+    /// Between two pictures side by side in a row, and between two lines of a row that wraps.
+    static let rowSpacing: CGFloat = 8
+    static let rowLineSpacing: CGFloat = 12
 
     /// As Notes and Messages: its own shape, at most its own size in points, the width there is
     /// and `maxHeight`; a width given to it replaces its own size and the height limit.
@@ -285,5 +299,12 @@ enum PictureLayout {
         }
         let scale = min(1, available / natural.width, maxHeight / natural.height)
         return CGSize(width: (natural.width * scale).rounded(), height: (natural.height * scale).rounded())
+    }
+
+    /// A video's player: its shape, as wide as there is room and at most `maxHeight`.
+    static func videoSize(of media: Media, in available: CGFloat) -> CGSize {
+        let aspect = CGFloat(media.height ?? 9) / CGFloat(max(media.width ?? 16, 1))
+        let height = min(maxHeight, available * aspect).rounded()
+        return CGSize(width: (height / max(aspect, 0.01)).rounded(), height: height)
     }
 }

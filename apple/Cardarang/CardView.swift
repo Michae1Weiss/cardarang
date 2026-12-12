@@ -76,15 +76,42 @@ struct SideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                switch part {
+            ForEach(Array(Self.rows(parts).enumerated()), id: \.offset) { _, row in
+                switch row {
                 case let .text(text):
                     MarkdownText(text).font(font)
-                case let .picture(id, width):
-                    MediaList(ids: [id], widths: width.map { [id: $0] } ?? [:], tap: tapPicture)
+                case let .pictures(ids, widths) where ids.count == 1:
+                    MediaList(ids: ids, widths: widths, tap: tapPicture)
+                case let .pictures(ids, widths):
+                    MediaRow(ids: ids, widths: widths, tap: tapPicture)
                 }
             }
         }
+    }
+
+    private enum Row {
+        case text(String)
+        case pictures([String], widths: [String: UInt32])
+    }
+
+    /// The parts with each picture that stands beside the one before it put in that one's row.
+    private static func rows(_ parts: [SidePart]) -> [Row] {
+        var rows: [Row] = []
+        for part in parts {
+            switch part {
+            case let .text(text):
+                rows.append(.text(text))
+            case let .picture(id, width, beside):
+                var widths: [String: UInt32] = [:]
+                if let width { widths[id] = width }
+                if beside, case let .pictures(ids, before) = rows.last {
+                    rows[rows.count - 1] = .pictures(ids + [id], widths: before.merging(widths) { $1 })
+                } else {
+                    rows.append(.pictures([id], widths: widths))
+                }
+            }
+        }
+        return rows
     }
 
     static func parts(_ side: Side) -> [SidePart] {

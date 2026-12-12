@@ -7,7 +7,7 @@ use crate::{Error, Result};
 
 /// Step `n` (1-based) takes a collection from version `n - 1` to `n`. Steps are never edited
 /// once released: a change is a new step.
-const STEPS: &[&str] = &[V1, V2, V3, V4, V5];
+const STEPS: &[&str] = &[V1, V2, V3, V4, V5, V6];
 
 pub(crate) fn migrate(db: &mut Connection) -> Result<()> {
     let latest = STEPS.len() as i32;
@@ -131,4 +131,11 @@ ALTER TABLE cards ADD COLUMN back_widths TEXT NOT NULL DEFAULT '{}';
 const V5: &str = "
 ALTER TABLE cards ADD COLUMN front_places TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE cards ADD COLUMN back_places TEXT NOT NULL DEFAULT '{}';
+";
+
+/// The pictures that stand in a row with the picture before them (ADR 0017): a JSON list of
+/// media ids.
+const V6: &str = "
+ALTER TABLE cards ADD COLUMN front_beside TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE cards ADD COLUMN back_beside TEXT NOT NULL DEFAULT '[]';
 ";

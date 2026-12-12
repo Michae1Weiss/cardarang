@@ -65,6 +65,11 @@ pub struct CardRow {
     pub front_places: BTreeMap<String, u32>,
     #[serde(default)]
     pub back_places: BTreeMap<String, u32>,
+    /// Pictures beside the one before them; absent in rows from before schema 6.
+    #[serde(default)]
+    pub front_beside: Vec<String>,
+    #[serde(default)]
+    pub back_beside: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,12 +294,12 @@ impl Collection {
                 tx.execute(
                     "INSERT INTO cards (id, deck_id, front, front_media, back, back_media,
                                         created_ms, modified_ms, deleted, usn, front_widths, back_widths,
-                                        front_places, back_places)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                                        front_places, back_places, front_beside, back_beside)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                      ON CONFLICT(id) DO UPDATE SET deck_id = ?2, front = ?3, front_media = ?4,
                          back = ?5, back_media = ?6, created_ms = ?7, modified_ms = ?8,
                          deleted = ?9, usn = ?10, front_widths = ?11, back_widths = ?12,
-                         front_places = ?13, back_places = ?14",
+                         front_places = ?13, back_places = ?14, front_beside = ?15, back_beside = ?16",
                     params![
                         card.id,
                         card.deck_id,
@@ -309,7 +314,9 @@ impl Collection {
                         json_map(&card.front_widths),
                         json_map(&card.back_widths),
                         json_map(&card.front_places),
-                        json_map(&card.back_places)
+                        json_map(&card.back_places),
+                        json_list(&card.front_beside),
+                        json_list(&card.back_beside)
                     ],
                 )?;
             }
@@ -421,7 +428,7 @@ impl Collection {
 
 const CARD_ROW_COLUMNS: &str =
     "id, deck_id, front, front_media, back, back_media, created_ms, modified_ms, deleted, front_widths, back_widths,
-     front_places, back_places";
+     front_places, back_places, front_beside, back_beside";
 
 /// Last-writer-wins ordering. Ties on `modified_ms` fall back to the row's
 /// content so that every device picks the same winner and none diverge.
@@ -430,7 +437,7 @@ fn deck_key(d: &DeckRow) -> (i64, bool, &str, Option<&str>, &str, &str) {
 }
 
 #[allow(clippy::type_complexity)]
-fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String], [&Numbers; 4]) {
+fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String], [&Numbers; 4], [&[String]; 2]) {
     (
         c.modified_ms,
         c.deleted,
@@ -440,6 +447,7 @@ fn card_key(c: &CardRow) -> (i64, bool, &str, &str, &str, &[String], &[String], 
         &c.front_media,
         &c.back_media,
         [&c.front_widths, &c.back_widths, &c.front_places, &c.back_places],
+        [&c.front_beside, &c.back_beside],
     )
 }
 
@@ -487,5 +495,7 @@ fn card_row_from_row(r: &rusqlite::Row) -> rusqlite::Result<CardRow> {
         back_widths: numbers(r.get(10)?)?,
         front_places: numbers(r.get(11)?)?,
         back_places: numbers(r.get(12)?)?,
+        front_beside: ids(r.get(13)?)?,
+        back_beside: ids(r.get(14)?)?,
     })
 }

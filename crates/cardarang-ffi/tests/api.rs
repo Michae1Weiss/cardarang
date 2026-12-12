@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use cardarang_ffi::{
-    Answer, Block, CardCollection, CardarangError, ListMarker, MediaKind, Now, Side, SidePart, move_picture, side_from_parts,
+    Answer, Block, CardCollection, CardarangError, ListMarker, MediaKind, Now, Side, SidePart, side_from_parts,
     side_parts,
 };
 
@@ -142,16 +142,14 @@ fn a_picture_put_between_two_texts_stays_there() {
     let picture = "b3".repeat(32);
     let parts = vec![
         SidePart::Text { text: "der Hund".into() },
-        SidePart::Picture { id: picture.clone(), width: Some(120) },
+        SidePart::Picture { id: picture.clone(), width: Some(120), beside: false },
+        SidePart::Picture { id: "c4".repeat(32), width: None, beside: true },
         SidePart::Text { text: "the dog".into() },
     ];
     let side = side_from_parts(parts.clone()).unwrap();
     assert_eq!(side.text, "der Hund\n\nthe dog");
-    assert_eq!(side_parts(side.clone()).unwrap(), parts);
-
-    let moved = move_picture(side, picture.clone(), false).unwrap().unwrap();
-    assert_eq!(side_parts(moved.clone()).unwrap().last(), Some(&SidePart::Picture { id: picture.clone(), width: Some(120) }));
-    assert_eq!(move_picture(moved, picture, false).unwrap(), None);
+    assert_eq!(side.beside, vec!["c4".repeat(32)]);
+    assert_eq!(side_parts(side).unwrap(), parts);
 }
 
 /// A valid 1x1 PNG.

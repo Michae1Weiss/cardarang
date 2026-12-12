@@ -136,6 +136,9 @@ pub struct Side {
     /// after the text (ADR 0015).
     #[uniffi(default)]
     pub places: HashMap<String, u32>,
+    /// Pictures in a row with the picture before them rather than under it (ADR 0017).
+    #[uniffi(default)]
+    pub beside: Vec<String>,
 }
 
 impl TryFrom<Side> for core::Side {
@@ -146,7 +149,8 @@ impl TryFrom<Side> for core::Side {
         let numbers = |map: &HashMap<String, u32>| {
             map.iter().map(|(id, n)| Ok((core::MediaId::parse(id)?, *n))).collect::<core::Result<_>>()
         };
-        Ok(core::Side { text: side.text, media, widths: numbers(&side.widths)?, places: numbers(&side.places)? })
+        let beside = side.beside.iter().map(|id| core::MediaId::parse(id)).collect::<core::Result<_>>()?;
+        Ok(core::Side { text: side.text, media, widths: numbers(&side.widths)?, places: numbers(&side.places)?, beside })
     }
 }
 
@@ -157,6 +161,7 @@ impl From<core::Side> for Side {
             media: side.media.iter().map(|id| id.as_str().to_owned()).collect(),
             widths: side.widths.iter().map(|(id, width)| (id.as_str().to_owned(), *width)).collect(),
             places: side.places.iter().map(|(id, place)| (id.as_str().to_owned(), *place)).collect(),
+            beside: side.beside.iter().map(|id| id.as_str().to_owned()).collect(),
         }
     }
 }
@@ -289,11 +294,12 @@ fn spans(spans: Vec<core::Span>) -> Vec<Span> {
         .collect()
 }
 
-/// A piece of a side as it is shown and edited: text, never empty, or a picture (ADR 0015).
+/// A piece of a side as it is shown and edited: text, never empty, or a picture (ADR 0015),
+/// `beside` when it stands in a row with the picture right before it (ADR 0017).
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SidePart {
     Text { text: String },
-    Picture { id: String, width: Option<u32> },
+    Picture { id: String, width: Option<u32>, beside: bool },
 }
 
 /// The side's text and pictures in the order they are shown.
@@ -305,7 +311,9 @@ pub fn side_parts(side: Side) -> Result<Vec<SidePart>> {
         .into_iter()
         .map(|part| match part {
             core::Part::Text(text) => SidePart::Text { text },
-            core::Part::Picture { id, width } => SidePart::Picture { id: id.as_str().to_owned(), width },
+            core::Part::Picture { id, width, beside } => {
+                SidePart::Picture { id: id.as_str().to_owned(), width, beside }
+            }
         })
         .collect())
 }
@@ -318,20 +326,13 @@ pub fn side_from_parts(parts: Vec<SidePart>) -> Result<Side> {
         .map(|part| {
             Ok(match part {
                 SidePart::Text { text } => core::Part::Text(text),
-                SidePart::Picture { id, width } => core::Part::Picture { id: core::MediaId::parse(&id)?, width },
+                SidePart::Picture { id, width, beside } => {
+                    core::Part::Picture { id: core::MediaId::parse(&id)?, width, beside }
+                }
             })
         })
         .collect::<core::Result<Vec<_>>>()?;
     Ok(core::Side::from_parts(&parts).into())
-}
-
-/// The side with picture `id` moved one step up or down, past one paragraph or one picture;
-/// `None` when it cannot move further.
-#[uniffi::export]
-pub fn move_picture(side: Side, id: String, up: bool) -> Result<Option<Side>> {
-    let mut side = core::Side::try_from(side)?;
-    let id = core::MediaId::parse(&id)?;
-    Ok(side.move_picture(&id, up).then(|| side.into()))
 }
 
 /// Card text as the blocks every front end draws (ADR 0007).

@@ -1,9 +1,10 @@
 //! One side of a card: Markdown text, its pictures in order, and for each picture an optional
-//! width and place. Front ends show and edit a side as parts, text and pictures in turn, built
-//! here so that every one of them puts a picture in the same spot.
-//! Rules: docs/adr/0015-pictures-between-paragraphs.md
+//! width and place, and whether it stands beside the picture before it. Front ends show and edit
+//! a side as parts, text and pictures in turn, built here so that every one of them puts a
+//! picture in the same spot.
+//! Rules: docs/adr/0015-pictures-between-paragraphs.md, docs/adr/0017-pictures-in-a-row.md
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::media::MediaId;
 
@@ -17,16 +18,21 @@ pub struct Side {
     /// How many paragraphs of `text` come before a picture; a picture without one comes after
     /// the text. Entries for media not on the side are dropped on save.
     pub places: BTreeMap<MediaId, u32>,
+    /// Pictures in a row with the picture before them rather than under it; one with text
+    /// between it and that picture stands under it all the same. Entries for media not on the
+    /// side are dropped on save.
+    pub beside: BTreeSet<MediaId>,
 }
 
 /// The narrowest and widest a picture can be made, in points.
 pub const PICTURE_WIDTHS: std::ops::RangeInclusive<u32> = 40..=2000;
 
-/// A piece of a side as it is shown: trimmed text that is never empty, or a picture.
+/// A piece of a side as it is shown: trimmed text that is never empty, or a picture, `beside`
+/// when it stands in a row with the picture right before it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Part {
     Text(String),
-    Picture { id: MediaId, width: Option<u32> },
+    Picture { id: MediaId, width: Option<u32>, beside: bool },
 }
 
 impl Side {
@@ -53,7 +59,8 @@ impl Side {
                 push_text(&mut parts, &self.text[from..ends[place - 1]]);
                 (from, done) = (ends[place - 1], place);
             }
-            parts.push(Part::Picture { id: id.clone(), width: self.widths.get(id).copied() });
+            let beside = self.beside.contains(id) && matches!(parts.last(), Some(Part::Picture { .. }));
+            parts.push(Part::Picture { id: id.clone(), width: self.widths.get(id).copied(), beside });
         }
         push_text(&mut parts, &self.text[from..]);
         parts
@@ -63,7 +70,7 @@ impl Side {
     /// get no place, so text added at the end later, as the Linux entries do, stays above them.
     pub fn from_parts(parts: &[Part]) -> Self {
         let mut side = Side::default();
-        let mut paragraphs = 0;
+        let (mut paragraphs, mut after_picture) = (0, false);
         for part in parts {
             match part {
                 Part::Text(text) => {
@@ -71,46 +78,28 @@ impl Side {
                     if text.is_empty() {
                         continue;
                     }
+                    after_picture = false;
                     if !side.text.is_empty() {
                         side.text.push_str("\n\n");
                     }
                     side.text.push_str(text);
                     paragraphs += paragraph_ends(text).len();
                 }
-                Part::Picture { id, width } => {
+                Part::Picture { id, width, beside } => {
                     side.media.push(id.clone());
                     side.places.insert(id.clone(), paragraphs as u32);
                     if let Some(width) = width {
                         side.widths.insert(id.clone(), *width);
                     }
+                    if *beside && after_picture {
+                        side.beside.insert(id.clone());
+                    }
+                    after_picture = true;
                 }
             }
         }
         side.places.retain(|_, place| *place as usize != paragraphs);
         side
-    }
-
-    /// Moves a picture one step up or down: past the picture next to it, or else past one
-    /// paragraph. Returns whether it moved; it does not at the start or the end.
-    pub fn move_picture(&mut self, id: &MediaId, up: bool) -> bool {
-        let Some(i) = self.media.iter().position(|m| m == id) else { return false };
-        let total = paragraph_ends(&self.text).len();
-        let mut places = self.effective_places(total);
-        let neighbour = if up { i.checked_sub(1) } else { Some(i + 1).filter(|n| *n < places.len()) };
-        match neighbour {
-            Some(n) if places[n] == places[i] => self.media.swap(i, n),
-            _ if up && places[i] > 0 => places[i] -= 1,
-            _ if !up && places[i] < total => places[i] += 1,
-            _ => return false,
-        }
-        self.places = self
-            .media
-            .iter()
-            .zip(places)
-            .filter(|(_, place)| *place != total)
-            .map(|(id, place)| (id.clone(), place as u32))
-            .collect();
-        true
     }
 
     /// Each picture's place in media order, within the text and never before the one above.

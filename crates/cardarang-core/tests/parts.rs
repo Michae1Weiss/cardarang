@@ -9,7 +9,11 @@ fn text(text: &str) -> Part {
 }
 
 fn pic(name: &str) -> Part {
-    Part::Picture { id: picture(name), width: None }
+    Part::Picture { id: picture(name), width: None, beside: false }
+}
+
+fn beside(name: &str) -> Part {
+    Part::Picture { id: picture(name), width: None, beside: true }
 }
 
 #[test]
@@ -40,10 +44,10 @@ fn the_text_is_cut_only_where_a_picture_goes() {
 
 #[test]
 fn empty_texts_and_widths_survive_the_round_trip_as_they_should() {
-    let parts = vec![text("  "), Part::Picture { id: picture("a"), width: Some(120) }, text(""), pic("b")];
+    let parts = vec![text("  "), Part::Picture { id: picture("a"), width: Some(120), beside: false }, text(""), pic("b")];
     let side = Side::from_parts(&parts);
     assert_eq!(side.widths.get(&picture("a")), Some(&120));
-    assert_eq!(side.parts(), vec![Part::Picture { id: picture("a"), width: Some(120) }, pic("b")]);
+    assert_eq!(side.parts(), vec![Part::Picture { id: picture("a"), width: Some(120), beside: false }, pic("b")]);
 }
 
 #[test]
@@ -57,25 +61,27 @@ fn a_place_out_of_order_or_past_the_text_is_read_safely() {
 }
 
 #[test]
-fn a_picture_moves_past_one_paragraph_or_one_picture_at_a_time() {
-    let mut side = Side::from_parts(&[text("eins\n\nzwei"), pic("a"), pic("b")]);
-    assert!(side.move_picture(&picture("b"), true));
-    assert_eq!(side.parts(), vec![text("eins\n\nzwei"), pic("b"), pic("a")]);
-    assert!(side.move_picture(&picture("b"), true));
-    assert_eq!(side.parts(), vec![text("eins"), pic("b"), text("zwei"), pic("a")]);
-    assert!(side.move_picture(&picture("b"), true));
-    assert_eq!(side.parts(), vec![pic("b"), text("eins\n\nzwei"), pic("a")]);
-    assert!(!side.move_picture(&picture("b"), true));
-
-    assert!(!side.move_picture(&picture("a"), false));
-    assert!(side.move_picture(&picture("b"), false));
-    assert_eq!(side.parts(), vec![text("eins"), pic("b"), text("zwei"), pic("a")]);
-    assert!(!side.move_picture(&picture("unknown"), false));
-}
-
-#[test]
 fn a_picture_at_the_end_stays_below_text_added_later() {
     let mut side = Side::from_parts(&[text("der Hund"), pic("a")]);
     side.text.push_str("\n\nthe dog");
     assert_eq!(side.parts(), vec![text("der Hund\n\nthe dog"), pic("a")]);
+}
+
+#[test]
+fn pictures_beside_each_other_make_a_row() {
+    let parts = vec![text("der Hund"), pic("a"), beside("b"), beside("c"), pic("d"), beside("e"), text("the dog")];
+    let side = Side::from_parts(&parts);
+    assert_eq!(side.beside.len(), 3);
+    assert_eq!(side.parts(), parts);
+}
+
+#[test]
+fn a_picture_beside_text_or_at_the_start_stands_alone() {
+    let side = Side::from_parts(&[beside("a"), text("der Hund"), beside("b"), text(" "), beside("c")]);
+    assert_eq!(side.parts(), vec![pic("a"), text("der Hund"), pic("b"), beside("c")]);
+
+    // A row the text now cuts, as another device placed it: the picture stands under the text.
+    let mut side = Side::from_parts(&[text("eins"), pic("a"), beside("b"), text("zwei")]);
+    side.places.insert(picture("b"), 2);
+    assert_eq!(side.parts(), vec![text("eins"), pic("a"), text("zwei"), pic("b")]);
 }

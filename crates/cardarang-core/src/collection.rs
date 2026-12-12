@@ -127,7 +127,7 @@ pub(crate) const STUDYABLE: &str = "c.deleted = 0 AND NOT (c.back = '' AND c.bac
 
 const CARD_COLUMNS: &str =
     "c.id, c.deck_id, c.front, c.front_media, c.back, c.back_media, c.front_widths, c.back_widths,
-     c.front_places, c.back_places";
+     c.front_places, c.back_places, c.front_beside, c.back_beside";
 
 pub struct Collection {
     pub(crate) db: Connection,
@@ -312,9 +312,13 @@ impl Collection {
         let id = CardId(Uuid::now_v7().to_string());
         self.db.execute(
             "INSERT INTO cards (id, deck_id, front, front_media, back, back_media, created_ms, modified_ms,
-                                front_widths, back_widths, front_places, back_places)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11)",
-            params![id.0, deck.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3],
+                                front_widths, back_widths, front_places, back_places, front_beside,
+                                back_beside)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                id.0, deck.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3, front.4,
+                back.4
+            ],
         )?;
         Ok(id)
     }
@@ -324,9 +328,9 @@ impl Collection {
         let changed = self.db.execute(
             "UPDATE cards SET front = ?2, front_media = ?3, back = ?4, back_media = ?5,
                  modified_ms = ?6, front_widths = ?7, back_widths = ?8, front_places = ?9,
-                 back_places = ?10, usn = -1
+                 back_places = ?10, front_beside = ?11, back_beside = ?12, usn = -1
              WHERE id = ?1 AND deleted = 0",
-            params![id.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3],
+            params![id.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3, front.4, back.4],
         )?;
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
@@ -633,9 +637,9 @@ impl Collection {
         self.media.read(id)
     }
 
-    /// Trimmed text, the media list, the widths and the places as stored, after checking that
-    /// every medium exists and every width is in [`PICTURE_WIDTHS`].
-    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String, String, String)> {
+    /// Trimmed text, the media list, the widths, the places and the pictures beside others as
+    /// stored, after checking that every medium exists and every width is in [`PICTURE_WIDTHS`].
+    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String, String, String, String)> {
         if is_front && side.is_empty() {
             return Err(Error::Empty("front"));
         }
@@ -655,7 +659,14 @@ impl Collection {
         let on_side = |map: &'_ BTreeMap<MediaId, u32>| {
             numbers_to_db(map.iter().filter(|(id, _)| side.media.contains(id)))
         };
-        Ok((side.text.trim().to_owned(), media_list_to_db(&side.media), on_side(&side.widths), on_side(&side.places)))
+        let beside: Vec<MediaId> = side.beside.iter().filter(|id| side.media.contains(id)).cloned().collect();
+        Ok((
+            side.text.trim().to_owned(),
+            media_list_to_db(&side.media),
+            on_side(&side.widths),
+            on_side(&side.places),
+            media_list_to_db(&beside),
+        ))
     }
 
     fn count_cards(&self, scope: Option<&DeckId>, condition: &str) -> Result<u32> {
@@ -793,15 +804,21 @@ pub(crate) fn numbers_from_db(json: &str) -> rusqlite::Result<BTreeMap<MediaId, 
 }
 
 fn card_from_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
-    let side = |text: usize, media: usize, widths: usize, places: usize| -> rusqlite::Result<Side> {
+    let side = |text: usize, media: usize, widths: usize, places: usize, beside: usize| -> rusqlite::Result<Side> {
         Ok(Side {
             text: r.get(text)?,
             media: media_list_from_db(&r.get::<_, String>(media)?)?,
             widths: numbers_from_db(&r.get::<_, String>(widths)?)?,
             places: numbers_from_db(&r.get::<_, String>(places)?)?,
+            beside: media_list_from_db(&r.get::<_, String>(beside)?)?.into_iter().collect(),
         })
     };
-    Ok(Card { id: CardId(r.get(0)?), deck: DeckId(r.get(1)?), front: side(2, 3, 6, 8)?, back: side(4, 5, 7, 9)? })
+    Ok(Card {
+        id: CardId(r.get(0)?),
+        deck: DeckId(r.get(1)?),
+        front: side(2, 3, 6, 8, 10)?,
+        back: side(4, 5, 7, 9, 11)?,
+    })
 }
 
 fn non_empty<'a>(value: &'a str, field: &'static str) -> Result<&'a str> {

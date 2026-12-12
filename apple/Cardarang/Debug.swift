@@ -124,8 +124,9 @@ enum Debug {
         }
     }
 
-    /// A deck of cards with a tall, a wide and a small picture, and one with text between two
-    /// pictures, for checking how pictures sit.
+    /// A deck of cards with a tall, a wide and a small picture, one with text between two
+    /// pictures, one with a row of three that wraps and one starting with a row, for checking
+    /// how pictures sit.
     private static func seedPictures(_ collection: CardCollection, now: Now) throws {
         let deck = try collection.createDeck(name: "Bilder", parent: nil, now: now)
         var ids: [String] = []
@@ -136,9 +137,21 @@ enum Debug {
             _ = try collection.addCard(deck: deck, front: Side(text: front, media: []),
                                        back: Side(text: "\(width) × \(height)", media: [id]), now: now)
         }
-        let back = try sideFromParts(parts: [.text(text: "the dog"), .picture(id: ids[2], width: nil),
-                                             .text(text: "a pet that barks"), .picture(id: ids[1], width: 240)])
+        let back = try sideFromParts(parts: [.text(text: "the dog"), .picture(id: ids[2], width: nil, beside: false),
+                                             .text(text: "a pet that barks"),
+                                             .picture(id: ids[1], width: 240, beside: false)])
         _ = try collection.addCard(deck: deck, front: Side(text: "der Hund", media: []), back: back, now: now)
+        let row = try [(240, 320), (320, 240)].map { width, height in
+            try collection.addMedia(bytes: picture(width: width, height: height), now: now)
+        }
+        let rowBack = try sideFromParts(parts: [.text(text: "the cats"), .picture(id: row[0], width: nil, beside: false),
+                                                .picture(id: row[1], width: nil, beside: true),
+                                                .picture(id: ids[2], width: 100, beside: true)])
+        _ = try collection.addCard(deck: deck, front: Side(text: "die Katzen", media: []), back: rowBack, now: now)
+        let firstRow = try sideFromParts(parts: [.picture(id: row[1], width: 120, beside: false),
+                                                 .picture(id: ids[2], width: nil, beside: true),
+                                                 .text(text: "the birds")])
+        _ = try collection.addCard(deck: deck, front: Side(text: "die Vögel", media: []), back: firstRow, now: now)
     }
 
     /// A PNG of the given size: a diagonal gradient, so its edges and corners show.

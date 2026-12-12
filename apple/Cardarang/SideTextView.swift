@@ -1,6 +1,7 @@
 // The text view a side is edited in (ADR 0016): a UITextView on the iPhone, an NSTextView on the
-// Mac, both TextKit 2. While it exists it is the sole writer of its side's draft. It keeps every
-// medium alone on its line, carries pictures through copy, paste and drag as `Clip`s, and
+// Mac, both TextKit 2. While it exists it is the sole writer of its side's draft. It keeps media
+// on lines without text, pictures on one line making a row (ADR 0017), carries them through
+// copy, paste and drag as `Clip`s, and
 // bridges its first responder to the deck page's focus and its selected picture to `picked`.
 
 import SwiftUI
@@ -293,8 +294,10 @@ final class SideTextCoordinator: NSObject {
 
     // The parts of a side as far apart as `SideView` puts them, so a side keeps its layout when
     // it is edited: 12 points between a picture and text, 8 between two paragraphs of text, and
-    // the text style's leading between two lines of one. TextKit puts that leading above every
-    // line of text, the first of a paragraph too, so what comes before one gives it back.
+    // the text style's leading between two lines of one. TextKit puts a paragraph's line spacing
+    // above every line, its first too, but not above the side's first line: what comes before a
+    // paragraph of text gives the leading back, and a row of pictures, 12 points between the
+    // lines it wraps into, has the 12 points above it from that alone.
 
     private var leading: CGFloat { parent.style.lineSpacing }
 
@@ -304,10 +307,13 @@ final class SideTextCoordinator: NSObject {
         return style
     }
 
-    private func pictureStyle(first: Bool) -> NSParagraphStyle {
+    /// A row of pictures, with text right above it or below it or neither.
+    private func pictureStyle(textAbove: Bool, textNext: Bool) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.paragraphSpacingBefore = first ? 0 : 12
-        style.paragraphSpacing = 12 - leading
+        // Two thirds of a point under text, as measured: the line spacing comes out that much short.
+        style.paragraphSpacingBefore = textAbove ? 2.0 / 3 : 0
+        style.paragraphSpacing = textNext ? 12 - leading : 0
+        style.lineSpacing = PictureLayout.rowLineSpacing
         return style
     }
 
@@ -326,7 +332,8 @@ final class SideTextCoordinator: NSObject {
     private func pictureText(_ id: String, width: UInt32?) -> NSAttributedString {
         let picture = PictureAttachment(id: id, width: width, file: library.cachedMediaFile(id))
         let text = NSMutableAttributedString(attachment: picture)
-        text.addAttributes([.font: font, .paragraphStyle: pictureStyle(first: false)], range: NSRange(location: 0, length: 1))
+        text.addAttributes([.font: font, .paragraphStyle: pictureStyle(textAbove: true, textNext: true)],
+                           range: NSRange(location: 0, length: 1))
         load(picture)
         return text
     }
@@ -550,6 +557,12 @@ final class SideTextCoordinator: NSObject {
         return (text.string as NSString).character(at: index) == 10
     }
 
+    /// A character of text, which a medium may not share a line with.
+    private func isText(_ index: Int, in text: NSAttributedString) -> Bool {
+        guard index >= 0, index < text.length else { return false }
+        return !isNewline(index, in: text) && !isAttachment(index, in: text)
+    }
+
     private func pictures() -> [(NSRange, PictureAttachment)] {
         var found: [(NSRange, PictureAttachment)] = []
         storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
@@ -584,7 +597,9 @@ final class SideTextCoordinator: NSObject {
         }
         guard let found else { return nil }
         let width = layout.textContainer?.size.width ?? found.width
-        return CGRect(origin: found.origin, size: picture.size(available: width))
+        let size = picture.size(available: width)
+        // On the foot of its line, which a taller picture beside it makes higher than itself.
+        return CGRect(origin: CGPoint(x: found.minX, y: found.maxY - size.height), size: size)
     }
 
     #if !canImport(UIKit)
@@ -735,8 +750,9 @@ final class SideTextCoordinator: NSObject {
         insert(clip.attributed(attributes) { pictureText($0, width: $1) }, at: range)
     }
 
-    /// Inserts text and pictures in place of a range, each picture on a line of its own; a
-    /// picture the side already has elsewhere is left out, as the side holds each once.
+    /// Inserts text and pictures in place of a range, pictures on lines without text: put next to
+    /// a picture, a picture joins its row. A picture the side already has elsewhere is left out,
+    /// as the side holds each once.
     private func insert(_ content: NSAttributedString, at range: NSRange) {
         let elsewhere = movingWithin ? []
             : Set(pictures().filter { NSIntersectionRange($0.0, range).length == 0 }.map(\.1.mediaID))
@@ -756,11 +772,11 @@ final class SideTextCoordinator: NSObject {
         var index = 0
         while index < piece.length {
             if isAttachment(index, in: piece) {
-                if index > 0, !isNewline(index - 1, in: piece) {
+                if isText(index - 1, in: piece) {
                     piece.insert(newline, at: index)
                     index += 1
                 }
-                if index + 1 < piece.length, !isNewline(index + 1, in: piece) {
+                if isText(index + 1, in: piece) {
                     piece.insert(newline, at: index + 1)
                 }
             }
@@ -772,15 +788,15 @@ final class SideTextCoordinator: NSObject {
             }
             return
         }
-        let firstIsPicture = isAttachment(0, in: piece)
-        let lastIsPicture = isAttachment(piece.length - 1, in: piece)
-        if range.location > 0, !isNewline(range.location - 1, in: storage), !isNewline(0, in: piece),
-           firstIsPicture || isAttachment(range.location - 1, in: storage) {
+        // A line break where text would meet a medium.
+        if (isAttachment(0, in: piece) && isText(range.location - 1, in: storage))
+            || (isText(0, in: piece) && isAttachment(range.location - 1, in: storage)) {
             piece.insert(newline, at: 0)
         }
         var trailing = false
-        if range.upperBound < storage.length, !isNewline(range.upperBound, in: storage),
-           !isNewline(piece.length - 1, in: piece), lastIsPicture || isAttachment(range.upperBound, in: storage) {
+        let last = piece.length - 1
+        if (isAttachment(last, in: piece) && isText(range.upperBound, in: storage))
+            || (isText(last, in: piece) && isAttachment(range.upperBound, in: storage)) {
             piece.append(newline)
             trailing = true
         }
@@ -788,21 +804,25 @@ final class SideTextCoordinator: NSObject {
         perform(range, piece, select: NSRange(location: caret, length: 0))
     }
 
-    /// Whether the text view may delete a range as it is. A lone picture goes with its line;
-    /// a deletion that would join a picture's line to text selects the picture instead, or for
-    /// more than one character leaves a line break.
+    /// Whether the text view may delete a range as it is. A lone picture goes with its line, one
+    /// in a row alone; a deletion that would join a picture's line to text selects the picture
+    /// instead, or for more than one character leaves a line break. One that joins two lines of
+    /// pictures makes them one row.
     private func delete(_ range: NSRange) -> Bool {
         guard range.length > 0 else { return true }
         let length = storage.length
         if range.length == 1, picture(at: range.location) != nil {
             var removed = range
+            let inRow = isAttachment(range.location - 1, in: storage) || isAttachment(range.upperBound, in: storage)
             let before = isNewline(range.location - 1, in: storage)
             let after = isNewline(range.upperBound, in: storage)
             // Text above and below keeps the blank line between them: two paragraphs, as the
             // picture made them.
             let textAround = range.location >= 2 && !isAttachment(range.location - 2, in: storage)
                 && range.upperBound + 1 < length && !isAttachment(range.upperBound + 1, in: storage)
-            if after, !(before && textAround) {
+            if inRow {
+                // The row closes up.
+            } else if after, !(before && textAround) {
                 removed.length += 1
             } else if before, !after {
                 removed = NSRange(location: range.location - 1, length: 2)
@@ -812,8 +832,8 @@ final class SideTextCoordinator: NSObject {
         }
         let previous = range.location - 1
         let next = range.upperBound
-        let joins = (isAttachment(previous, in: storage) && next < length && !isNewline(next, in: storage))
-            || (isAttachment(next, in: storage) && previous >= 0 && !isNewline(previous, in: storage))
+        let joins = (isAttachment(previous, in: storage) && isText(next, in: storage))
+            || (isAttachment(next, in: storage) && isText(previous, in: storage))
         guard joins else { return true }
         if range.length == 1 {
             select(NSRange(location: isAttachment(previous, in: storage) ? previous : next, length: 1))
@@ -872,8 +892,8 @@ final class SideTextCoordinator: NSObject {
         selectionChanged()
     }
 
-    /// Every medium alone on its line and on the side once, whatever the change was. Edits the
-    /// storage directly, so the steps to undo no longer fit and are dropped.
+    /// Every medium on a line without text and on the side once, whatever the change was. Edits
+    /// the storage directly, so the steps to undo no longer fit and are dropped.
     private func repairLines() {
         var breaks: [Int] = []
         var removals: [NSRange] = []
@@ -885,10 +905,8 @@ final class SideTextCoordinator: NSObject {
                 removals.append(range)
                 return
             }
-            if range.location > 0, !isNewline(range.location - 1, in: storage) { breaks.append(range.location) }
-            if range.upperBound < storage.length, !isNewline(range.upperBound, in: storage) {
-                breaks.append(range.upperBound)
-            }
+            if isText(range.location - 1, in: storage) { breaks.append(range.location) }
+            if isText(range.upperBound, in: storage) { breaks.append(range.upperBound) }
         }
         guard !breaks.isEmpty || !removals.isEmpty else { return }
         var selection = selectedRange
@@ -908,7 +926,8 @@ final class SideTextCoordinator: NSObject {
         textView?.undoManager?.removeAllActions()
     }
 
-    /// Paragraph styles by what each paragraph is: text, a picture, or the picture with its bar.
+    /// Paragraph styles by what each paragraph is, text or a row of pictures, and the space
+    /// between pictures in a row.
     private func restyle() {
         let string = storage.string as NSString
         var changes: [(NSRange, NSParagraphStyle)] = []
@@ -917,7 +936,10 @@ final class SideTextCoordinator: NSObject {
             let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
             let style: NSParagraphStyle
             if picture(at: paragraph.location) != nil {
-                style = pictureStyle(first: paragraph.location == 0)
+                let above = paragraph.location == 0 ? nil
+                    : string.paragraphRange(for: NSRange(location: paragraph.location - 1, length: 0))
+                style = pictureStyle(textAbove: above.map { picture(at: $0.location) == nil } ?? false,
+                                     textNext: picture(at: paragraph.upperBound) == nil)
             } else if isParagraphGap(paragraph, in: string) {
                 style = paragraphGapStyle
             } else {
@@ -927,10 +949,20 @@ final class SideTextCoordinator: NSObject {
             if current != style { changes.append((paragraph, style)) }
             location = max(paragraph.upperBound, location + 1)
         }
-        guard !changes.isEmpty else { return }
-        storage.beginEditing()
-        for (range, style) in changes { storage.addAttribute(.paragraphStyle, value: style, range: range) }
-        storage.endEditing()
+        if !changes.isEmpty {
+            storage.beginEditing()
+            for (range, style) in changes { storage.addAttribute(.paragraphStyle, value: style, range: range) }
+            storage.endEditing()
+        }
+        // Pictures in a row stand as far apart as `MediaRow` puts them.
+        for (range, picture) in pictures() {
+            let trailing: CGFloat = isAttachment(range.upperBound, in: storage) ? PictureLayout.rowSpacing : 0
+            if picture.trailing != trailing, let textRange = textRange(range) {
+                picture.trailing = trailing
+                // The text changed with it, so SwiftUI measures it again anyway.
+                textView?.textLayoutManager?.invalidateLayout(for: textRange)
+            }
+        }
     }
 
     /// An empty line with text right above and below it, which Markdown shows as the space

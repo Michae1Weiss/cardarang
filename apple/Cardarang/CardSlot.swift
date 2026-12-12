@@ -113,6 +113,8 @@ struct SideDraft: Equatable {
     struct Picture: Equatable {
         let id: String
         var width: UInt32?
+        /// In a row with the picture before it, nothing between them (ADR 0017).
+        var beside = false
     }
 
     /// One more than `pictures`: the text before the first picture, between each two, and after
@@ -129,8 +131,8 @@ struct SideDraft: Equatable {
         for part in parts {
             switch part {
             case let .text(text): texts[texts.count - 1] = text
-            case let .picture(id, width):
-                pictures.append(Picture(id: id, width: width))
+            case let .picture(id, width, beside):
+                pictures.append(Picture(id: id, width: width, beside: beside))
                 texts.append("")
             }
         }
@@ -142,7 +144,7 @@ struct SideDraft: Equatable {
         for (gap, text) in texts.enumerated() {
             parts.append(.text(text: text))
             if gap < pictures.count {
-                parts.append(.picture(id: pictures[gap].id, width: pictures[gap].width))
+                parts.append(pictures[gap].part)
             }
         }
         return (try? sideFromParts(parts: parts))
@@ -169,7 +171,7 @@ struct SideDraft: Equatable {
 
     mutating func replace(_ id: String, with new: String, width: UInt32?) {
         guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
-        pictures[index] = Picture(id: new, width: width)
+        pictures[index] = Picture(id: new, width: width, beside: pictures[index].beside)
     }
 
     /// The side in order, the texts with nothing in them left out.
@@ -177,8 +179,12 @@ struct SideDraft: Equatable {
         var parts: [SidePart] = []
         for (gap, text) in texts.enumerated() {
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(.text(text: text)) }
-            if gap < pictures.count { parts.append(.picture(id: pictures[gap].id, width: pictures[gap].width)) }
+            if gap < pictures.count { parts.append(pictures[gap].part) }
         }
         return parts
     }
+}
+
+private extension SideDraft.Picture {
+    var part: SidePart { .picture(id: id, width: width, beside: beside) }
 }

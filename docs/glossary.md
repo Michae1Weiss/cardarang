@@ -19,6 +19,10 @@ own size (ADR 0014).
 : How many paragraphs of a side's text come before a picture; without one it comes after the
 text (ADR 0015).
 
+**row**, **beside** (`Side::beside`)
+: Pictures side by side on one line of a side: each after the first stands beside the picture
+before it (ADR 0017).
+
 **part** (`Side::parts`)
 : A side shown or edited as text and pictures in turn, built from its text, media and places.
 

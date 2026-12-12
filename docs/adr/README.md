@@ -24,4 +24,5 @@ New record: copy [template.md](template.md), take the next number, add a row bel
 | [0013](0013-deck-colour-and-symbol.md) | A deck has a colour and a symbol, stored by name and synced like its name | accepted |
 | [0014](0014-picture-size-and-crop.md) | A picture's width belongs to the card; a crop is a new file | accepted |
 | [0015](0015-pictures-between-paragraphs.md) | A picture has a place among the side's paragraphs | accepted; editing as blocks superseded by 0016 |
-| [0016](0016-a-side-is-edited-as-one-text.md) | A side is edited as one text, its pictures on lines of their own | accepted |
+| [0016](0016-a-side-is-edited-as-one-text.md) | A side is edited as one text, its pictures on lines of their own | accepted; one picture a line amended by 0017 |
+| [0017](0017-pictures-in-a-row.md) | Pictures stand in a row when the owner puts them beside each other | accepted |

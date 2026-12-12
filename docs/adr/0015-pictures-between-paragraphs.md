@@ -37,7 +37,8 @@ Option 3.
 - The core turns a side into parts (`Side::parts`: text, picture, text, …), cutting the text only
   where a picture goes, so Markdown that spans a blank line stays whole unless a picture is put
   there; and builds a side from parts (`Side::from_parts`), joining the texts with a blank line.
-  Moving a picture one step (`Side::move_picture`) passes one paragraph or one picture.
+  Moving a picture one step (`Side::move_picture`) passes one paragraph or one picture; removed
+  with ADR 0017, as nothing used it after ADR 0016.
 
 ## Consequences
 

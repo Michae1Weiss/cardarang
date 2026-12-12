@@ -1,6 +1,6 @@
 # 0016 A side is edited as one text, its pictures on lines of their own
 
-- Status: accepted
+- Status: accepted; pictures sharing a line amended by 0017
 - Date: 2026-12-08
 - Deciders: the owner (one field per side as in Notes), Claude
 
@@ -27,8 +27,8 @@ like text. The storage of ADR 0015 stays: text, media list, places and widths.
 Option 2.
 
 - While a side is edited, it is one text: its Markdown as typed, raw, and each medium as one
-  attachment character alone on its line. A picture never shares a line with text; typing next
-  to one breaks the line. Outside editing the side shows as rendered Markdown with the pictures
+  attachment character on a line without text (pictures on one line are a row, ADR 0017). A
+  picture never shares a line with text; typing next to one breaks the line. Outside editing the side shows as rendered Markdown with the pictures
   in place, as before.
 - The text converts to a `SideDraft` (texts between pictures, the pictures with their widths) and
   back; the core's `side_from_parts` and `side_parts` store and load it as in ADR 0015. The line
