@@ -47,6 +47,12 @@ struct PictureOverlay: View {
         } ?? picture.rect
         let barTop = min(rect.maxY + 10, barBottom - barHeight)
         ZStack(alignment: .topLeading) {
+            if resizing != nil {
+                // The picture itself while it is resized, so it and its frame change together.
+                ResizedPicture(image: picture.image, size: rect.size)
+                    .padding(.leading, rect.minX)
+                    .padding(.top, rect.minY)
+            }
             Group {
                 if let cropping {
                     CropFrame(rect: Binding { cropping } set: { self.cropping = $0 }, size: rect.size)
@@ -83,6 +89,29 @@ struct PictureOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: resizing) { _, width in resize(width) }
         .onChange(of: picture.id) { cropping = nil }
+    }
+}
+
+/// A picture as the side's text view draws it: its corners round, grey until it is decoded.
+private struct ResizedPicture: View {
+    let image: PlatformImage?
+    let size: CGSize
+
+    var body: some View {
+        Group {
+            if let image {
+                #if canImport(UIKit)
+                Image(uiImage: image).resizable()
+                #else
+                Image(nsImage: image).resizable()
+                #endif
+            } else {
+                Color.quietFill
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(.rect(cornerRadius: min(10, size.height / 2), style: pictureCorners))
+        .allowsHitTesting(false)
     }
 }
 

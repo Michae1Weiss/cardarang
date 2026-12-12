@@ -40,7 +40,8 @@ enum SideStyle {
 let attachmentCharacter: unichar = 0xFFFC
 
 /// A medium in a side's text. Its size follows the medium and the width given to it (ADR 0014);
-/// `resizing` replaces that width while a corner is dragged.
+/// `resizing` replaces that width while a corner is dragged, and it is then left undrawn: the
+/// overlay draws it with its frame, in one pass, as the text view would draw it a frame later.
 final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     private(set) var mediaID: String
     var width: UInt32?
@@ -118,12 +119,14 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     #if canImport(UIKit)
     override func image(for bounds: CGRect, attributes: [NSAttributedString.Key: Any] = [:],
                         location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage? {
-        drawing(CGSize(width: bounds.width - trailing, height: bounds.height), trailing: trailing)
+        if resizing != nil { return UIImage() }
+        return drawing(CGSize(width: bounds.width - trailing, height: bounds.height), trailing: trailing)
     }
     #else
     /// Drawn by the text view itself (`SideNSTextView.draw`): an `NSTextView` with TextKit 2
     /// asks an attachment for its image only now and then, and keeps the first one it got.
     func draw(in rect: CGRect) {
+        guard resizing == nil else { return }
         drawing(rect.size)?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
                                  respectFlipped: true, hints: nil)
     }

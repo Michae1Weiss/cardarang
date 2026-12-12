@@ -42,6 +42,8 @@ struct SelectedPicture: Equatable {
     let aspect: CGFloat
     let width: UInt32?
     let canCrop: Bool
+    /// The decoded picture, which the overlay draws while a corner is dragged.
+    let image: PlatformImage?
 }
 
 struct SideTextView {
@@ -1019,7 +1021,8 @@ final class SideTextCoordinator: NSObject {
            let rect = rect(of: picture, at: range) {
             selection = SelectedPicture(
                 id: id, rect: rect, limit: textView?.textLayoutManager?.textContainer?.size.width ?? rect.width,
-                aspect: picture.aspect, width: picture.width, canCrop: !(picture.file?.isAnimatable ?? true))
+                aspect: picture.aspect, width: picture.width, canCrop: !(picture.file?.isAnimatable ?? true),
+                image: picture.picture)
         }
         if parent.model.selection != selection { parent.model.selection = selection }
     }
