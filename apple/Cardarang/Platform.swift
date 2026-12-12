@@ -44,8 +44,12 @@ extension Color {
         #if canImport(UIKit)
         Color(.systemGroupedBackground)
         #else
-        // Darker than the cards on it in both appearances; the window colour equals a card's.
-        Color(nsColor: .underPageBackgroundColor)
+        // As on the iPhone: light grey under white cards, black under dark ones. The window
+        // colour equals a card's, and the under-page colour is a heavy mid grey.
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? .black : NSColor(red: 242 / 255, green: 242 / 255, blue: 247 / 255, alpha: 1)
+        })
         #endif
     }
 

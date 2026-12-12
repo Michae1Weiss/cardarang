@@ -24,11 +24,12 @@ struct CardView: View {
             .padding(24)
             // As on the deck page: the answer starts under the line and reads downward.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // Over the whole back, so no answer shows around it whatever its length.
+            // Over the whole back, so no answer shows around it whatever its length: its top
+            // well above the answer's, as the tilt lowers one corner on a wide card.
             .overlay {
                 StickyNote(peeled: revealed)
                     .padding(.horizontal, 18)
-                    .padding(.top, 26)
+                    .padding(.top, 12)
                     .padding(.bottom, 22)
             }
         }
