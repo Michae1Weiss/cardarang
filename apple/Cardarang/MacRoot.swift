@@ -136,8 +136,15 @@ struct MacRoot: View {
         }
     }
 
-    @ViewBuilder
+    /// The page under the window's toolbar too, as in Notes: a bar of its own over a grey page
+    /// cut the window in two.
     private var detail: some View {
+        detailPage
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+    }
+
+    @ViewBuilder
+    private var detailPage: some View {
         if !query.trimmingCharacters(in: .whitespaces).isEmpty {
             let results = SearchResults.matches(query, in: cards)
             List {
