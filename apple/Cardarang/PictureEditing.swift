@@ -68,6 +68,10 @@ struct PictureOverlay: View {
                 }
             }
             .frame(width: rect.width, height: rect.height)
+            // The picture's place for VoiceOver and the UI tests, whose drags start at its corners.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(cropping == nil ? "Selected picture" : "Cropping picture")
+            .accessibilityIdentifier(cropping == nil ? "picture.selected" : "picture.cropping")
             .padding(.leading, rect.minX)
             .padding(.top, rect.minY)
             Group {

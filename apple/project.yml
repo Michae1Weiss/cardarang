@@ -144,6 +144,22 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
+  # Every edit of a picture, undone and redone with the keyboard, in the running Mac app
+  # (`tools/ui-test.sh`). Not on the iPhone simulator: XCUITest's key presses reach it without
+  # their Command key.
+  CardarangMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - UITests
+    dependencies:
+      - target: CardarangMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: my.w84.Cardarang.MacUITests
+        TEST_TARGET_NAME: CardarangMac
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Cardarang:
     build:
@@ -169,5 +185,9 @@ schemes:
           settingsTarget: CardarangMac
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - CardarangMacUITests
     archive:
       config: Release

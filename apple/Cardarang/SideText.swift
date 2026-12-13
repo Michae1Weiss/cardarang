@@ -43,8 +43,9 @@ let attachmentCharacter: unichar = 0xFFFC
 /// `resizing` replaces that width while a corner is dragged, and it is then left undrawn: the
 /// overlay draws it with its frame, in one pass, as the text view would draw it a frame later.
 final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
-    private(set) var mediaID: String
-    var width: UInt32?
+    let mediaID: String
+    /// Never changed once in the text: a new width is a new attachment (`resized`).
+    let width: UInt32?
     var resizing: CGFloat?
     /// Empty space after it, before the next medium in its row: TextKit leaves kerning out
     /// between attachments.
@@ -69,11 +70,11 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
 
     required init?(coder: NSCoder) { nil }
 
-    func replace(id: String, width: UInt32?, file: MediaFile?) {
-        mediaID = id
-        self.width = width
-        self.file = file
-        picture = nil
+    /// The same medium at another width, decoded already.
+    func resized(_ width: UInt32?) -> PictureAttachment {
+        let copy = PictureAttachment(id: mediaID, width: width, file: file)
+        copy.picture = picture
+        return copy
     }
 
     func loaded(_ file: MediaFile) {

@@ -108,8 +108,11 @@ final class SideUITextView: UITextView {
             let board = UIPasteboard.general
             return board.hasStrings || board.hasImages || board.contains(pasteboardTypes: [Clip.type])
         }
-        // A picture selected is cut, copied or replaced, never looked up.
+        // A picture selected is cut, copied or replaced, never looked up; Undo and Redo, from
+        // a keyboard's Command-Z, still go back and forth.
         if coordinator?.pictureSelected == true {
+            let undo = [Selector(("undo:")), Selector(("redo:"))]
+            if undo.contains(action) { return super.canPerformAction(action, withSender: sender) }
             return [#selector(cut(_:)), #selector(copy(_:)), #selector(delete(_:))].contains(action)
         }
         return super.canPerformAction(action, withSender: sender)
@@ -698,21 +701,32 @@ final class SideTextCoordinator: NSObject {
     }
 
     func setWidth(_ id: String, _ width: UInt32?) {
-        guard let picture = pictures().first(where: { $0.1.mediaID == id })?.1 else { return }
-        picture.width = width
-        invalidate(picture)
-        didChange()
+        guard let (range, picture) = pictures().first(where: { $0.1.mediaID == id }) else { return }
+        // The one put back by Undo is drawn by the text view, as any other.
+        picture.resizing = nil
+        guard width != picture.width else {
+            invalidate(picture)
+            return
+        }
+        replace(range, with: picture.resized(width))
     }
 
     /// Puts a new file, a cropped picture, in the place of one.
     func replacePicture(_ id: String, with new: String, width: UInt32?) {
-        guard let picture = pictures().first(where: { $0.1.mediaID == id })?.1 else { return }
-        picture.replace(id: new, width: width, file: library.cachedMediaFile(new))
+        guard let range = range(of: id) else { return }
+        let picture = PictureAttachment(id: new, width: width, file: library.cachedMediaFile(new))
         load(picture)
+        replace(range, with: picture)
+    }
+
+    /// Puts `picture` in the place of the one at `range`, selected, as one step to undo: a new
+    /// width or a crop is an edit of the text, undone and redone as typing is. The attachment
+    /// replaced is never changed after, so Undo puts back the picture as it was.
+    private func replace(_ range: NSRange, with picture: PictureAttachment) {
+        var attributes = storage.attributes(at: range.location, effectiveRange: nil)
+        attributes[.attachment] = picture
+        perform(range, NSAttributedString(string: "\u{FFFC}", attributes: attributes), select: range)
         invalidate(picture)
-        didChange()
-        if framed == id { framed = new }
-        updateSelection()
     }
 
     func remove(_ id: String) {
