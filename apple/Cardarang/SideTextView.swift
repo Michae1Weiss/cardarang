@@ -34,13 +34,14 @@ enum FocusPlace: Equatable {
 
 struct SelectedPicture: Equatable {
     let id: String
-    /// Where the picture is drawn, in the text view's coordinates.
+    /// Where the picture is drawn, in the text view's coordinates, its border's room left out.
     let rect: CGRect
-    /// The width there is.
+    /// The width there is for the picture, its border's room left out.
     let limit: CGFloat
     /// Height over width.
     let aspect: CGFloat
     let width: UInt32?
+    let border: PictureBorder?
     let canCrop: Bool
     /// The decoded picture, which the overlay draws while a corner is dragged.
     let image: PlatformImage?
@@ -356,8 +357,9 @@ final class SideTextCoordinator: NSObject {
         [.font: font, .foregroundColor: textColor, .paragraphStyle: textStyle]
     }
 
-    private func pictureText(_ id: String, width: UInt32?) -> NSAttributedString {
-        let picture = PictureAttachment(id: id, width: width, file: library.cachedMediaFile(id))
+    private func pictureText(_ piece: SideDraft.Picture) -> NSAttributedString {
+        let picture = PictureAttachment(id: piece.id, width: piece.width, border: piece.border,
+                                        file: library.cachedMediaFile(piece.id))
         let text = NSMutableAttributedString(attachment: picture)
         text.addAttributes([.font: font, .paragraphStyle: pictureStyle(textAbove: true, textNext: true)],
                            range: NSRange(location: 0, length: 1))
@@ -486,7 +488,7 @@ final class SideTextCoordinator: NSObject {
     private func load(_ draft: SideDraft) {
         guard textView != nil else { return }
         shown = draft
-        let text = draft.text(attributes) { pictureText($0.id, width: $0.width) }
+        let text = draft.text(attributes) { pictureText($0) }
         storage.setAttributedString(text)
         restyle()
         textView?.undoManager?.removeAllActions()
@@ -711,16 +713,23 @@ final class SideTextCoordinator: NSObject {
         replace(range, with: picture.resized(width))
     }
 
-    /// Puts a new file, a cropped picture, in the place of one.
+    func setBorder(_ id: String, _ border: PictureBorder?) {
+        guard let (range, picture) = pictures().first(where: { $0.1.mediaID == id }), border != picture.border else {
+            return
+        }
+        replace(range, with: picture.bordered(border))
+    }
+
+    /// Puts a new file, a cropped picture, in the place of one, with the old one's border.
     func replacePicture(_ id: String, with new: String, width: UInt32?) {
-        guard let range = range(of: id) else { return }
-        let picture = PictureAttachment(id: new, width: width, file: library.cachedMediaFile(new))
+        guard let (range, old) = pictures().first(where: { $0.1.mediaID == id }) else { return }
+        let picture = PictureAttachment(id: new, width: width, border: old.border, file: library.cachedMediaFile(new))
         load(picture)
         replace(range, with: picture)
     }
 
     /// Puts `picture` in the place of the one at `range`, selected, as one step to undo: a new
-    /// width or a crop is an edit of the text, undone and redone as typing is. The attachment
+    /// width, border or crop is an edit of the text, undone and redone as typing is. The attachment
     /// replaced is never changed after, so Undo puts back the picture as it was.
     private func replace(_ range: NSRange, with picture: PictureAttachment) {
         var attributes = storage.attributes(at: range.location, effectiveRange: nil)
@@ -735,7 +744,7 @@ final class SideTextCoordinator: NSObject {
     }
 
     func insertPicture(_ id: String) {
-        insert(pictureText(id, width: nil), at: selectedRange)
+        insert(pictureText(SideDraft.Picture(id: id)), at: selectedRange)
     }
 
     func insertMedia(_ data: Data) async {
@@ -808,7 +817,7 @@ final class SideTextCoordinator: NSObject {
     }
 
     private func insert(_ clip: Clip, at range: NSRange) {
-        insert(clip.attributed(attributes) { pictureText($0, width: $1) }, at: range)
+        insert(clip.attributed(attributes) { pictureText($0) }, at: range)
     }
 
     /// Inserts text and pictures in place of a range, pictures on lines without text: put next to
@@ -1077,10 +1086,13 @@ final class SideTextCoordinator: NSObject {
     private func updateSelection() {
         var selection: SelectedPicture?
         if let id = framed, isFocused, let (range, picture) = pictures().first(where: { $0.1.mediaID == id }),
-           let rect = rect(of: picture, at: range) {
+           let box = rect(of: picture, at: range) {
+            let room = picture.room
+            let rect = BorderArt.pictureRect(picture.border, in: box.size).offsetBy(dx: box.minX, dy: box.minY)
+            let width = textView?.textLayoutManager?.textContainer?.size.width ?? box.width
             selection = SelectedPicture(
-                id: id, rect: rect, limit: textView?.textLayoutManager?.textContainer?.size.width ?? rect.width,
-                aspect: picture.aspect, width: picture.width, canCrop: !(picture.file?.isAnimatable ?? true),
+                id: id, rect: rect, limit: width - room.leading - room.trailing, aspect: picture.aspect,
+                width: picture.width, border: picture.border, canCrop: !(picture.file?.isAnimatable ?? true),
                 image: picture.picture)
         }
         if parent.model.selection != selection { parent.model.selection = selection }
@@ -1160,7 +1172,7 @@ final class SideTextCoordinator: NSObject {
         movingWithin = true
         defer { movingWithin = false }
         move(dragSource, to: NSRange(location: index, length: 0),
-             content: clip.attributed(attributes) { pictureText($0, width: $1) })
+             content: clip.attributed(attributes) { pictureText($0) })
         return true
     }
 
@@ -1291,7 +1303,7 @@ extension SideTextCoordinator: UITextDragDelegate, UITextDropDelegate, UITextPas
     func textPasteConfigurationSupporting(_ supporting: any UITextPasteConfigurationSupporting,
                                           transform item: UITextPasteItem) {
         if let data = item.localObject as? Data, let clip = Clip(data: data) {
-            item.setResult(attributedString: clip.attributed(attributes) { pictureText($0, width: $1) })
+            item.setResult(attributedString: clip.attributed(attributes) { pictureText($0) })
             return
         }
         let provider = item.itemProvider
@@ -1300,14 +1312,14 @@ extension SideTextCoordinator: UITextDragDelegate, UITextDropDelegate, UITextPas
             provider.loadDataRepresentation(forTypeIdentifier: Clip.type) { data, _ in
                 Task { @MainActor [weak self] in
                     guard let self, let data, let clip = Clip(data: data) else { return pasted.setNoResult() }
-                    pasted.setResult(attributedString: clip.attributed(attributes) { self.pictureText($0, width: $1) })
+                    pasted.setResult(attributedString: clip.attributed(attributes) { self.pictureText($0) })
                 }
             }
         } else if MediaDrop.isMedia(provider) {
             MediaDrop.load([provider]) { [weak self] data in
                 Task { @MainActor in
                     guard let self, let id = await self.library.addMedia(data) else { return pasted.setNoResult() }
-                    pasted.setResult(attributedString: self.pictureText(id, width: nil))
+                    pasted.setResult(attributedString: self.pictureText(SideDraft.Picture(id: id)))
                 }
             }
         } else {

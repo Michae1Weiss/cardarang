@@ -23,6 +23,10 @@ text (ADR 0015).
 : Pictures side by side on one line of a side: each after the first stands beside the picture
 before it (ADR 0017).
 
+**picture border** (`Side::borders`, `PictureBorder`)
+: How a picture is set off from the page on one side of a card: a shadow, an outline or a
+frame, a white mat as on a printed photo; without one it has none (ADR 0018).
+
 **part** (`Side::parts`)
 : A side shown or edited as text and pictures in turn, built from its text, media and places.
 

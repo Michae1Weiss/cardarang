@@ -1,4 +1,4 @@
-use cardarang_core::{Answer, Collection, Error, MediaId, Now, Part, Side, StudyCounts};
+use cardarang_core::{Answer, Collection, Error, MediaId, Now, Part, PictureBorder, Side, StudyCounts};
 
 const CET: i32 = 3600;
 const MINUTE: i64 = 60_000;
@@ -389,14 +389,14 @@ fn a_picture_keeps_the_width_it_was_given_until_it_leaves_the_side() {
 }
 
 #[test]
-fn a_picture_keeps_its_place_and_row_until_it_leaves_the_side() {
+fn a_picture_keeps_its_place_row_and_border_until_it_leaves_the_side() {
     let col = Collection::open_in_memory().unwrap();
     let deck = col.create_deck("D", None, at(MORNING)).unwrap();
     let picture = col.add_media(PIXEL_PNG, at(MORNING)).unwrap();
     let other = col.add_media(&[PIXEL_PNG, b" "].concat(), at(MORNING)).unwrap();
     let back = Side::from_parts(&[
-        Part::Picture { id: picture.clone(), width: None, beside: false },
-        Part::Picture { id: other.clone(), width: None, beside: true },
+        Part::Picture { id: picture.clone(), width: None, beside: false, border: Some(PictureBorder::Shadow) },
+        Part::Picture { id: other.clone(), width: None, beside: true, border: None },
         Part::Text("die Brücke".into()),
     ]);
     let card = col.add_card(&deck, &Side::text("the bridge"), &back, at(MORNING)).unwrap();
@@ -407,6 +407,7 @@ fn a_picture_keeps_its_place_and_row_until_it_leaves_the_side() {
     col.update_card(&card, &Side::text("the bridge"), &without, at(MORNING)).unwrap();
     assert!(col.card(&card).unwrap().back.places.is_empty());
     assert!(col.card(&card).unwrap().back.beside.is_empty());
+    assert!(col.card(&card).unwrap().back.borders.is_empty());
 }
 
 #[test]

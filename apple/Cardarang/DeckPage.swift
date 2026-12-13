@@ -64,6 +64,13 @@ struct DeckPage: View {
                     withAnimation(.easeOut(duration: 0.6)) { found = nil }
                 }
             }
+            // For screenshots of a side being edited, without a click.
+            .onChange(of: slots.count) { before, _ in
+                guard before == 0, let front = Debug.edit,
+                      let slot = slots.first(where: { $0.front.texts.first == front }) else { return }
+                if let id = slot.back.pictures.first?.id { slot.text(front: false).onFocus = .picture(id) }
+                focus = .back(slot.id)
+            }
             // The card being written to the top, once the keyboard is up and the list knows its
             // new height: text runs top down, so front and back start there, above the keyboard.
             .onChange(of: focus) { _, field in

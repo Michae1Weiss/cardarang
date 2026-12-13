@@ -1,7 +1,7 @@
 // A picture on a card being edited (ADR 0014), as in Pages: a tap selects it, a corner drags its
-// width, a bar under it offers Crop, three sizes and Remove. Cropping happens in place, the part
-// cut away dimmed, and keeps a new file; the width is the card's. Drawn over the side's text
-// view, where the text view says the selected picture is.
+// width, a bar under it offers Crop, three sizes, a border (ADR 0018) and Remove. Cropping
+// happens in place, the part cut away dimmed, and keeps a new file; the width and border are the
+// card's. Drawn over the side's text view, where the text view says the selected picture is.
 
 import SwiftUI
 
@@ -29,6 +29,7 @@ struct PictureOverlay: View {
     /// The width while a corner is dragged; `nil` when it is let go.
     let resize: (CGFloat?) -> Void
     let setWidth: (UInt32?) -> Void
+    let setBorder: (PictureBorder?) -> Void
     /// The part to keep, in fractions of the picture, and the width it is shown at.
     let crop: (CGRect, CGFloat) -> Void
     let remove: () -> Void
@@ -47,13 +48,13 @@ struct PictureOverlay: View {
             let width = min(width, picture.limit).rounded()
             return CGRect(origin: picture.rect.origin, size: CGSize(width: width, height: (width * picture.aspect).rounded()))
         } ?? picture.rect
-        let barTop = min(rect.maxY + 10, barBottom - barSize.height)
+        let barTop = min(rect.maxY + BorderArt.room(picture.border).bottom + 10, barBottom - barSize.height)
         let barShown = !(barHidden || resizing != nil)
         let barFrame = CGRect(origin: CGPoint(x: rect.minX - 10, y: barTop), size: barSize)
         ZStack(alignment: .topLeading) {
             if resizing != nil {
                 // The picture itself while it is resized, so it and its frame change together.
-                ResizedPicture(image: picture.image, size: rect.size)
+                ResizedPicture(image: picture.image, border: picture.border, size: rect.size)
                     .padding(.leading, rect.minX)
                     .padding(.top, rect.minY)
             }
@@ -62,6 +63,7 @@ struct PictureOverlay: View {
                     CropFrame(rect: Binding { cropping } set: { self.cropping = $0 }, size: rect.size)
                 } else {
                     ResizeFrame(size: rect.size, aspect: picture.aspect, limit: picture.limit,
+                                radius: BorderArt.cornerRadius(picture.border, height: rect.height),
                                 resizing: $resizing) { width in
                         setWidth(UInt32(width.rounded()))
                     }
@@ -83,8 +85,9 @@ struct PictureOverlay: View {
                         cropping = nil
                     }
                 } else {
-                    PictureBar(width: picture.width, shown: rect.width, limit: picture.limit, aspect: picture.aspect,
-                               canCrop: picture.canCrop, crop: { cropping = .unit }, setWidth: setWidth, remove: remove)
+                    PictureBar(width: picture.width, border: picture.border, shown: rect.width, limit: picture.limit,
+                               aspect: picture.aspect, canCrop: picture.canCrop, crop: { cropping = .unit },
+                               setWidth: setWidth, setBorder: setBorder, remove: remove)
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
@@ -104,9 +107,11 @@ struct PictureOverlay: View {
     }
 }
 
-/// A picture as the side's text view draws it: its corners round, grey until it is decoded.
+/// A picture as the side's text view draws it: its corners round, its border around it, grey
+/// until it is decoded.
 private struct ResizedPicture: View {
     let image: PlatformImage?
+    let border: PictureBorder?
     let size: CGSize
 
     var body: some View {
@@ -122,7 +127,10 @@ private struct ResizedPicture: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .clipShape(.rect(cornerRadius: min(10, size.height / 2), style: pictureCorners))
+        .clipShape(.rect(cornerRadius: BorderArt.cornerRadius(border, height: size.height), style: pictureCorners))
+        .bordered(border, size: size)
+        // The border's room out of the picture's place.
+        .padding(BorderArt.room(border).outward)
         .allowsHitTesting(false)
     }
 }
@@ -165,6 +173,8 @@ struct ResizeFrame: View {
     let aspect: CGFloat
     /// The width there is.
     let limit: CGFloat
+    /// The picture's corners.
+    let radius: CGFloat
     @Binding var resizing: CGFloat?
     let commit: (CGFloat) -> Void
     @State private var start: CGFloat?
@@ -173,7 +183,7 @@ struct ResizeFrame: View {
         ZStack {
             // Round as the picture's corners (UIKit draws them continuous, AppKit circular),
             // 3 points out.
-            RoundedRectangle(cornerRadius: 13, style: pictureCorners)
+            RoundedRectangle(cornerRadius: radius + 3, style: pictureCorners)
                 .strokeBorder(.tint, lineWidth: 2.5)
                 .padding(-3)
                 // A press inside goes to the text, which lifts the picture to move it.
@@ -321,9 +331,10 @@ extension View {
     }
 }
 
-/// Under a selected picture: Crop, the three sizes, back to its own size, Remove.
+/// Under a selected picture: Crop, the three sizes, back to its own size, the border, Remove.
 struct PictureBar: View {
     let width: UInt32?
+    let border: PictureBorder?
     /// The width it is shown at, and the width there is.
     let shown: CGFloat
     let limit: CGFloat
@@ -332,6 +343,7 @@ struct PictureBar: View {
     let canCrop: Bool
     let crop: () -> Void
     let setWidth: (UInt32?) -> Void
+    let setBorder: (PictureBorder?) -> Void
     let remove: () -> Void
 
     var body: some View {
@@ -359,6 +371,8 @@ struct PictureBar: View {
                 icon("Original Size", "arrow.counterclockwise") { setWidth(nil) }
             }
             separator
+            borderMenu
+            separator
             icon("Remove", "trash", role: .destructive, action: remove)
                 .keyboardShortcut(.delete, modifiers: [])
         }
@@ -366,6 +380,31 @@ struct PictureBar: View {
         .padding(.horizontal, 6)
         .frame(height: 40)
         .raisedCapsule()
+    }
+
+    /// One button, the border's symbol, and a menu of the borders.
+    private var borderMenu: some View {
+        Menu {
+            Picker("Border", selection: Binding { border } set: { setBorder($0) }) {
+                Text("None").tag(PictureBorder?.none)
+                ForEach(PictureBorder.allCases, id: \.self) { border in
+                    Label(border.title, systemImage: border.systemImage).tag(PictureBorder?.some(border))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Label("Border", systemImage: border?.systemImage ?? "square.dashed")
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.medium))
+                .foregroundStyle(border == nil ? Color.primary : Color.accentColor)
+                .frame(width: 36, height: 30)
+                .contentShape(.capsule)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Border")
     }
 
     private func isChosen(_ size: PictureSize) -> Bool {

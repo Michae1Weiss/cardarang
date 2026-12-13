@@ -15,7 +15,7 @@ pub use collection::{Card, CardId, Collection, DECK_COLORS, Deck, DeckId, Review
 pub use markdown::{Block, ListMarker, RichText, Span, Style};
 pub use media::{MAX_MEDIA_BYTES, Media, MediaId, MediaKind};
 pub use schedule::{Answer, Review, Schedule, Scheduler};
-pub use side::{PICTURE_WIDTHS, Part, Side};
+pub use side::{PICTURE_WIDTHS, Part, PictureBorder, Side};
 pub use stats::{CardStages, KNOWN_AFTER_DAYS, Progress, StudyDay};
 pub use sync::{CardRow, ChangeSet, DeckRow, MediaRow, Pull, ReviewRow, SyncReport, SyncServer};
 pub use time::Now;

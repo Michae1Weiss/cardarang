@@ -106,6 +106,7 @@ simulator with a `SIMCTL_CHILD_` prefix and to the iPhone with `--environment-va
 | `CARDARANG_OPEN=capture` | starts with the capture sheet |
 | `CARDARANG_OPEN=trash` | starts on Recently Deleted |
 | `CARDARANG_OPEN=deck:<name>` | starts on that deck's page |
+| `CARDARANG_EDIT=<front>` | with `deck:`, edits that card's back, its first picture selected |
 | `CARDARANG_REVEAL=1` | uncovers the first card |
 | `CARDARANG_DRAG=<points>` | holds the first card dragged that far, negative to the left |
 

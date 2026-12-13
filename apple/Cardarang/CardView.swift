@@ -81,10 +81,10 @@ struct SideView: View {
                 switch row {
                 case let .text(text):
                     MarkdownText(text).font(font)
-                case let .pictures(ids, widths) where ids.count == 1:
-                    MediaList(ids: ids, widths: widths, tap: tapPicture)
-                case let .pictures(ids, widths):
-                    MediaRow(ids: ids, widths: widths, tap: tapPicture)
+                case let .pictures(ids, looks) where ids.count == 1:
+                    MediaList(ids: ids, widths: looks.widths, borders: looks.borders, tap: tapPicture)
+                case let .pictures(ids, looks):
+                    MediaRow(ids: ids, widths: looks.widths, borders: looks.borders, tap: tapPicture)
                 }
             }
         }
@@ -92,7 +92,13 @@ struct SideView: View {
 
     private enum Row {
         case text(String)
-        case pictures([String], widths: [String: UInt32])
+        case pictures([String], Looks)
+    }
+
+    /// The widths and borders given to the pictures of a row, by media id.
+    private struct Looks {
+        var widths: [String: UInt32] = [:]
+        var borders: [String: PictureBorder] = [:]
     }
 
     /// The parts with each picture that stands beside the one before it put in that one's row.
@@ -102,13 +108,17 @@ struct SideView: View {
             switch part {
             case let .text(text):
                 rows.append(.text(text))
-            case let .picture(id, width, beside):
-                var widths: [String: UInt32] = [:]
-                if let width { widths[id] = width }
-                if beside, case let .pictures(ids, before) = rows.last {
-                    rows[rows.count - 1] = .pictures(ids + [id], widths: before.merging(widths) { $1 })
+            case let .picture(id, width, beside, border):
+                if beside, case .pictures(var ids, var looks) = rows.last {
+                    ids.append(id)
+                    looks.widths[id] = width
+                    looks.borders[id] = border
+                    rows[rows.count - 1] = .pictures(ids, looks)
                 } else {
-                    rows.append(.pictures([id], widths: widths))
+                    var looks = Looks()
+                    looks.widths[id] = width
+                    looks.borders[id] = border
+                    rows.append(.pictures([id], looks))
                 }
             }
         }

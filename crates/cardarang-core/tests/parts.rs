@@ -1,4 +1,4 @@
-use cardarang_core::{MediaId, Part, Side};
+use cardarang_core::{MediaId, Part, PictureBorder, Side};
 
 fn picture(name: &str) -> MediaId {
     MediaId::of(name.as_bytes())
@@ -9,11 +9,11 @@ fn text(text: &str) -> Part {
 }
 
 fn pic(name: &str) -> Part {
-    Part::Picture { id: picture(name), width: None, beside: false }
+    Part::Picture { id: picture(name), width: None, beside: false, border: None }
 }
 
 fn beside(name: &str) -> Part {
-    Part::Picture { id: picture(name), width: None, beside: true }
+    Part::Picture { id: picture(name), width: None, beside: true, border: None }
 }
 
 #[test]
@@ -44,10 +44,30 @@ fn the_text_is_cut_only_where_a_picture_goes() {
 
 #[test]
 fn empty_texts_and_widths_survive_the_round_trip_as_they_should() {
-    let parts = vec![text("  "), Part::Picture { id: picture("a"), width: Some(120), beside: false }, text(""), pic("b")];
+    let a = Part::Picture { id: picture("a"), width: Some(120), beside: false, border: None };
+    let parts = vec![text("  "), a.clone(), text(""), pic("b")];
     let side = Side::from_parts(&parts);
     assert_eq!(side.widths.get(&picture("a")), Some(&120));
-    assert_eq!(side.parts(), vec![Part::Picture { id: picture("a"), width: Some(120), beside: false }, pic("b")]);
+    assert_eq!(side.parts(), vec![a, pic("b")]);
+}
+
+#[test]
+fn a_border_stays_with_its_picture() {
+    let framed = Part::Picture { id: picture("b"), width: None, beside: true, border: Some(PictureBorder::Frame) };
+    let parts = vec![text("der Hund"), pic("a"), framed.clone()];
+    let side = Side::from_parts(&parts);
+    assert_eq!(side.borders.len(), 1);
+    assert_eq!(side.borders.get(&picture("b")), Some(&PictureBorder::Frame));
+    assert_eq!(side.parts(), parts);
+}
+
+#[test]
+fn a_border_is_named_as_it_is_stored() {
+    for border in PictureBorder::ALL {
+        assert_eq!(PictureBorder::parse(border.as_str()), Some(border));
+    }
+    assert_eq!(PictureBorder::parse("shadow"), Some(PictureBorder::Shadow));
+    assert_eq!(PictureBorder::parse("glow"), None);
 }
 
 #[test]

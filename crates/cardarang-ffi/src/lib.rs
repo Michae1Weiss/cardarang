@@ -139,6 +139,38 @@ pub struct Side {
     /// Pictures in a row with the picture before them rather than under it (ADR 0017).
     #[uniffi(default)]
     pub beside: Vec<String>,
+    /// Pictures drawn with a border, by media id; the others have none (ADR 0018).
+    #[uniffi(default)]
+    pub borders: HashMap<String, PictureBorder>,
+}
+
+/// How a picture is set off from the page (ADR 0018).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum PictureBorder {
+    Shadow,
+    Outline,
+    /// A white mat around the picture, as a printed photo.
+    Frame,
+}
+
+impl From<PictureBorder> for core::PictureBorder {
+    fn from(border: PictureBorder) -> Self {
+        match border {
+            PictureBorder::Shadow => core::PictureBorder::Shadow,
+            PictureBorder::Outline => core::PictureBorder::Outline,
+            PictureBorder::Frame => core::PictureBorder::Frame,
+        }
+    }
+}
+
+impl From<core::PictureBorder> for PictureBorder {
+    fn from(border: core::PictureBorder) -> Self {
+        match border {
+            core::PictureBorder::Shadow => PictureBorder::Shadow,
+            core::PictureBorder::Outline => PictureBorder::Outline,
+            core::PictureBorder::Frame => PictureBorder::Frame,
+        }
+    }
 }
 
 impl TryFrom<Side> for core::Side {
@@ -150,7 +182,19 @@ impl TryFrom<Side> for core::Side {
             map.iter().map(|(id, n)| Ok((core::MediaId::parse(id)?, *n))).collect::<core::Result<_>>()
         };
         let beside = side.beside.iter().map(|id| core::MediaId::parse(id)).collect::<core::Result<_>>()?;
-        Ok(core::Side { text: side.text, media, widths: numbers(&side.widths)?, places: numbers(&side.places)?, beside })
+        let borders = side
+            .borders
+            .iter()
+            .map(|(id, border)| Ok((core::MediaId::parse(id)?, (*border).into())))
+            .collect::<core::Result<_>>()?;
+        Ok(core::Side {
+            text: side.text,
+            media,
+            widths: numbers(&side.widths)?,
+            places: numbers(&side.places)?,
+            beside,
+            borders,
+        })
     }
 }
 
@@ -162,6 +206,7 @@ impl From<core::Side> for Side {
             widths: side.widths.iter().map(|(id, width)| (id.as_str().to_owned(), *width)).collect(),
             places: side.places.iter().map(|(id, place)| (id.as_str().to_owned(), *place)).collect(),
             beside: side.beside.iter().map(|id| id.as_str().to_owned()).collect(),
+            borders: side.borders.iter().map(|(id, border)| (id.as_str().to_owned(), (*border).into())).collect(),
         }
     }
 }
@@ -299,7 +344,7 @@ fn spans(spans: Vec<core::Span>) -> Vec<Span> {
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SidePart {
     Text { text: String },
-    Picture { id: String, width: Option<u32>, beside: bool },
+    Picture { id: String, width: Option<u32>, beside: bool, border: Option<PictureBorder> },
 }
 
 /// The side's text and pictures in the order they are shown.
@@ -311,8 +356,8 @@ pub fn side_parts(side: Side) -> Result<Vec<SidePart>> {
         .into_iter()
         .map(|part| match part {
             core::Part::Text(text) => SidePart::Text { text },
-            core::Part::Picture { id, width, beside } => {
-                SidePart::Picture { id: id.as_str().to_owned(), width, beside }
+            core::Part::Picture { id, width, beside, border } => {
+                SidePart::Picture { id: id.as_str().to_owned(), width, beside, border: border.map(Into::into) }
             }
         })
         .collect())
@@ -326,8 +371,8 @@ pub fn side_from_parts(parts: Vec<SidePart>) -> Result<Side> {
         .map(|part| {
             Ok(match part {
                 SidePart::Text { text } => core::Part::Text(text),
-                SidePart::Picture { id, width, beside } => {
-                    core::Part::Picture { id: core::MediaId::parse(&id)?, width, beside }
+                SidePart::Picture { id, width, beside, border } => {
+                    core::Part::Picture { id: core::MediaId::parse(&id)?, width, beside, border: border.map(Into::into) }
                 }
             })
         })

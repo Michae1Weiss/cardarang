@@ -1,8 +1,9 @@
 //! One side of a card: Markdown text, its pictures in order, and for each picture an optional
-//! width and place, and whether it stands beside the picture before it. Front ends show and edit
-//! a side as parts, text and pictures in turn, built here so that every one of them puts a
-//! picture in the same spot.
-//! Rules: docs/adr/0015-pictures-between-paragraphs.md, docs/adr/0017-pictures-in-a-row.md
+//! width, place and border, and whether it stands beside the picture before it. Front ends show
+//! and edit a side as parts, text and pictures in turn, built here so that every one of them puts
+//! a picture in the same spot.
+//! Rules: docs/adr/0015-pictures-between-paragraphs.md, docs/adr/0017-pictures-in-a-row.md,
+//! docs/adr/0018-picture-borders.md
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,6 +23,37 @@ pub struct Side {
     /// between it and that picture stands under it all the same. Entries for media not on the
     /// side are dropped on save.
     pub beside: BTreeSet<MediaId>,
+    /// Pictures drawn with a border; the others have none. Entries for media not on the side are
+    /// dropped on save.
+    pub borders: BTreeMap<MediaId, PictureBorder>,
+}
+
+/// How a picture is set off from the page (ADR 0018). Each front end draws it the same way:
+/// the room a shadow or frame takes around the picture is part of its size in a side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PictureBorder {
+    Shadow,
+    Outline,
+    /// A white mat around the picture, as a printed photo.
+    Frame,
+}
+
+impl PictureBorder {
+    pub const ALL: [PictureBorder; 3] = [PictureBorder::Shadow, PictureBorder::Outline, PictureBorder::Frame];
+
+    /// The name it is stored and synced by.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PictureBorder::Shadow => "shadow",
+            PictureBorder::Outline => "outline",
+            PictureBorder::Frame => "frame",
+        }
+    }
+
+    /// `None` for a name this version does not know, such as one a newer version stored.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|border| border.as_str() == name)
+    }
 }
 
 /// The narrowest and widest a picture can be made, in points.
@@ -32,7 +64,7 @@ pub const PICTURE_WIDTHS: std::ops::RangeInclusive<u32> = 40..=2000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Part {
     Text(String),
-    Picture { id: MediaId, width: Option<u32>, beside: bool },
+    Picture { id: MediaId, width: Option<u32>, beside: bool, border: Option<PictureBorder> },
 }
 
 impl Side {
@@ -60,7 +92,8 @@ impl Side {
                 (from, done) = (ends[place - 1], place);
             }
             let beside = self.beside.contains(id) && matches!(parts.last(), Some(Part::Picture { .. }));
-            parts.push(Part::Picture { id: id.clone(), width: self.widths.get(id).copied(), beside });
+            let (width, border) = (self.widths.get(id).copied(), self.borders.get(id).copied());
+            parts.push(Part::Picture { id: id.clone(), width, beside, border });
         }
         push_text(&mut parts, &self.text[from..]);
         parts
@@ -85,11 +118,14 @@ impl Side {
                     side.text.push_str(text);
                     paragraphs += paragraph_ends(text).len();
                 }
-                Part::Picture { id, width, beside } => {
+                Part::Picture { id, width, beside, border } => {
                     side.media.push(id.clone());
                     side.places.insert(id.clone(), paragraphs as u32);
                     if let Some(width) = width {
                         side.widths.insert(id.clone(), *width);
+                    }
+                    if let Some(border) = border {
+                        side.borders.insert(id.clone(), *border);
                     }
                     if *beside && after_picture {
                         side.beside.insert(id.clone());

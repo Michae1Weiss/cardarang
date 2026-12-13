@@ -115,6 +115,7 @@ struct SideDraft: Equatable {
         var width: UInt32?
         /// In a row with the picture before it, nothing between them (ADR 0017).
         var beside = false
+        var border: PictureBorder?
     }
 
     /// One more than `pictures`: the text before the first picture, between each two, and after
@@ -131,8 +132,8 @@ struct SideDraft: Equatable {
         for part in parts {
             switch part {
             case let .text(text): texts[texts.count - 1] = text
-            case let .picture(id, width, beside):
-                pictures.append(Picture(id: id, width: width, beside: beside))
+            case let .picture(id, width, beside, border):
+                pictures.append(Picture(id: id, width: width, beside: beside, border: border))
                 texts.append("")
             }
         }
@@ -171,7 +172,7 @@ struct SideDraft: Equatable {
 
     mutating func replace(_ id: String, with new: String, width: UInt32?) {
         guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
-        pictures[index] = Picture(id: new, width: width, beside: pictures[index].beside)
+        pictures[index] = Picture(id: new, width: width, beside: pictures[index].beside, border: pictures[index].border)
     }
 
     /// The side in order, the texts with nothing in them left out.
@@ -186,5 +187,5 @@ struct SideDraft: Equatable {
 }
 
 private extension SideDraft.Picture {
-    var part: SidePart { .picture(id: id, width: width, beside: beside) }
+    var part: SidePart { .picture(id: id, width: width, beside: beside, border: border) }
 }

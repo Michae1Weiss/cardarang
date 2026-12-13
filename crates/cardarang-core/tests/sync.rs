@@ -1,5 +1,5 @@
 use cardarang_core::{
-    Answer, Card, ChangeSet, Collection, MediaId, Now, Pull, Result, Side, StudyCounts, SyncServer,
+    Answer, Card, ChangeSet, Collection, MediaId, Now, PictureBorder, Pull, Result, Side, StudyCounts, SyncServer,
 };
 
 const CET: i32 = 3600;
@@ -348,6 +348,27 @@ fn a_row_of_pictures_reaches_every_device() {
     laptop.sync(&mut server).unwrap();
 
     assert!(laptop.card(&card).unwrap().back.beside.contains(&right));
+    assert_converged(&laptop, &phone);
+}
+
+#[test]
+fn a_picture_border_reaches_every_device() {
+    let (mut server, mut laptop, mut phone) = setup();
+    let deck = laptop.create_deck("D", None, at(MORNING)).unwrap();
+    let picture = laptop.add_media(PIXEL_PNG, at(MORNING)).unwrap();
+    let mut back = Side::with_media("the bridge", vec![picture.clone()]);
+    back.borders.insert(picture.clone(), PictureBorder::Shadow);
+    let card = laptop.add_card(&deck, &Side::text("die Brücke"), &back, at(MORNING)).unwrap();
+    laptop.sync(&mut server).unwrap();
+    phone.sync(&mut server).unwrap();
+    assert_eq!(phone.card(&card).unwrap().back.borders.get(&picture), Some(&PictureBorder::Shadow));
+
+    back.borders.insert(picture.clone(), PictureBorder::Frame);
+    phone.update_card(&card, &Side::text("die Brücke"), &back, at(MORNING + 1000)).unwrap();
+    phone.sync(&mut server).unwrap();
+    laptop.sync(&mut server).unwrap();
+
+    assert_eq!(laptop.card(&card).unwrap().back.borders.get(&picture), Some(&PictureBorder::Frame));
     assert_converged(&laptop, &phone);
 }
 

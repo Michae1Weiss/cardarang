@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::media::{Media, MediaId, MediaKind, MediaStore};
 use crate::schedule::{Answer, Review, Schedule, Scheduler};
-use crate::side::{PICTURE_WIDTHS, Side};
+use crate::side::{PICTURE_WIDTHS, PictureBorder, Side};
 use crate::time::Now;
 use crate::{Error, Result, schema};
 
@@ -127,7 +127,7 @@ pub(crate) const STUDYABLE: &str = "c.deleted = 0 AND NOT (c.back = '' AND c.bac
 
 const CARD_COLUMNS: &str =
     "c.id, c.deck_id, c.front, c.front_media, c.back, c.back_media, c.front_widths, c.back_widths,
-     c.front_places, c.back_places, c.front_beside, c.back_beside";
+     c.front_places, c.back_places, c.front_beside, c.back_beside, c.front_borders, c.back_borders";
 
 pub struct Collection {
     pub(crate) db: Connection,
@@ -313,11 +313,11 @@ impl Collection {
         self.db.execute(
             "INSERT INTO cards (id, deck_id, front, front_media, back, back_media, created_ms, modified_ms,
                                 front_widths, back_widths, front_places, back_places, front_beside,
-                                back_beside)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                                back_beside, front_borders, back_borders)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 id.0, deck.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3, front.4,
-                back.4
+                back.4, front.5, back.5
             ],
         )?;
         Ok(id)
@@ -328,9 +328,13 @@ impl Collection {
         let changed = self.db.execute(
             "UPDATE cards SET front = ?2, front_media = ?3, back = ?4, back_media = ?5,
                  modified_ms = ?6, front_widths = ?7, back_widths = ?8, front_places = ?9,
-                 back_places = ?10, front_beside = ?11, back_beside = ?12, usn = -1
+                 back_places = ?10, front_beside = ?11, back_beside = ?12, front_borders = ?13,
+                 back_borders = ?14, usn = -1
              WHERE id = ?1 AND deleted = 0",
-            params![id.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3, front.4, back.4],
+            params![
+                id.0, front.0, front.1, back.0, back.1, now.ms, front.2, back.2, front.3, back.3, front.4, back.4,
+                front.5, back.5
+            ],
         )?;
         if changed == 0 { Err(Error::NotFound) } else { Ok(()) }
     }
@@ -637,9 +641,10 @@ impl Collection {
         self.media.read(id)
     }
 
-    /// Trimmed text, the media list, the widths, the places and the pictures beside others as
-    /// stored, after checking that every medium exists and every width is in [`PICTURE_WIDTHS`].
-    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String, String, String, String)> {
+    /// Trimmed text, the media list, the widths, the places, the pictures beside others and the
+    /// borders as stored, after checking that every medium exists and every width is in
+    /// [`PICTURE_WIDTHS`].
+    fn checked(&self, side: &Side, is_front: bool) -> Result<(String, String, String, String, String, String)> {
         if is_front && side.is_empty() {
             return Err(Error::Empty("front"));
         }
@@ -666,6 +671,7 @@ impl Collection {
             on_side(&side.widths),
             on_side(&side.places),
             media_list_to_db(&beside),
+            borders_to_db(side.borders.iter().filter(|(id, _)| side.media.contains(id))),
         ))
     }
 
@@ -803,21 +809,40 @@ pub(crate) fn numbers_from_db(json: &str) -> rusqlite::Result<BTreeMap<MediaId, 
     map.into_iter().map(|(id, w)| Ok((MediaId::parse(&id).map_err(|e| invalid(Box::new(e)))?, w))).collect()
 }
 
+/// A border per media id as stored: a JSON object of names.
+pub(crate) fn borders_to_db<'a>(borders: impl Iterator<Item = (&'a MediaId, &'a PictureBorder)>) -> String {
+    let map: BTreeMap<&str, &str> = borders.map(|(id, border)| (id.as_str(), border.as_str())).collect();
+    serde_json::to_string(&map).expect("a map of strings serialises")
+}
+
+/// The names stored per media id, the ones this version does not know included.
+pub(crate) fn border_names_from_db(json: &str) -> rusqlite::Result<BTreeMap<MediaId, String>> {
+    let invalid = |e: Box<dyn std::error::Error + Send + Sync>| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e)
+    };
+    let map: BTreeMap<String, String> = serde_json::from_str(json).map_err(|e| invalid(Box::new(e)))?;
+    map.into_iter().map(|(id, name)| Ok((MediaId::parse(&id).map_err(|e| invalid(Box::new(e)))?, name))).collect()
+}
+
 fn card_from_row(r: &rusqlite::Row) -> rusqlite::Result<Card> {
-    let side = |text: usize, media: usize, widths: usize, places: usize, beside: usize| -> rusqlite::Result<Side> {
+    let side = |[text, media, widths, places, beside, borders]: [usize; 6]| -> rusqlite::Result<Side> {
         Ok(Side {
             text: r.get(text)?,
             media: media_list_from_db(&r.get::<_, String>(media)?)?,
             widths: numbers_from_db(&r.get::<_, String>(widths)?)?,
             places: numbers_from_db(&r.get::<_, String>(places)?)?,
             beside: media_list_from_db(&r.get::<_, String>(beside)?)?.into_iter().collect(),
+            borders: border_names_from_db(&r.get::<_, String>(borders)?)?
+                .into_iter()
+                .filter_map(|(id, name)| Some((id, PictureBorder::parse(&name)?)))
+                .collect(),
         })
     };
     Ok(Card {
         id: CardId(r.get(0)?),
         deck: DeckId(r.get(1)?),
-        front: side(2, 3, 6, 8, 10)?,
-        back: side(4, 5, 7, 9, 11)?,
+        front: side([2, 3, 6, 8, 10, 12])?,
+        back: side([4, 5, 7, 9, 11, 13])?,
     })
 }
 

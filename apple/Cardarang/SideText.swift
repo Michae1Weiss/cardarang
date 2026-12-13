@@ -39,13 +39,16 @@ enum SideStyle {
 /// The object replacement character an attachment stands on.
 let attachmentCharacter: unichar = 0xFFFC
 
-/// A medium in a side's text. Its size follows the medium and the width given to it (ADR 0014);
-/// `resizing` replaces that width while a corner is dragged, and it is then left undrawn: the
-/// overlay draws it with its frame, in one pass, as the text view would draw it a frame later.
+/// A medium in a side's text. Its size follows the medium, the width given to it (ADR 0014) and
+/// the room its border takes (ADR 0018); `resizing` replaces that width while a corner is
+/// dragged, and it is then left undrawn: the overlay draws it with its frame, in one pass, as the
+/// text view would draw it a frame later.
 final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     let mediaID: String
-    /// Never changed once in the text: a new width is a new attachment (`resized`).
+    /// Never changed once in the text: a new width or border is a new attachment (`resized`,
+    /// `bordered`).
     let width: UInt32?
+    let border: PictureBorder?
     var resizing: CGFloat?
     /// Empty space after it, before the next medium in its row: TextKit leaves kerning out
     /// between attachments.
@@ -59,9 +62,10 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     /// not draw it again.
     private var drawn: (size: CGSize, trailing: CGFloat, image: PlatformImage)?
 
-    init(id: String, width: UInt32?, file: MediaFile?) {
+    init(id: String, width: UInt32?, border: PictureBorder? = nil, file: MediaFile?) {
         mediaID = id
         self.width = width
+        self.border = border
         self.file = file
         super.init(data: nil, ofType: nil)
         // Drawn as an image, so a press on it is the text view's: it selects or lifts it.
@@ -72,7 +76,14 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
 
     /// The same medium at another width, decoded already.
     func resized(_ width: UInt32?) -> PictureAttachment {
-        let copy = PictureAttachment(id: mediaID, width: width, file: file)
+        let copy = PictureAttachment(id: mediaID, width: width, border: border, file: file)
+        copy.picture = picture
+        return copy
+    }
+
+    /// The same medium with another border, decoded already.
+    func bordered(_ border: PictureBorder?) -> PictureAttachment {
+        let copy = PictureAttachment(id: mediaID, width: width, border: border, file: file)
         copy.picture = picture
         return copy
     }
@@ -89,14 +100,20 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
         return CGFloat(media.height ?? 3) / CGFloat(max(media.width ?? 4, 1))
     }
 
-    /// The size it takes in a text `available` points wide.
+    /// The room its border takes around it; a sound or video has none.
+    var room: EdgeInsets { isImage ? BorderArt.room(border) : EdgeInsets() }
+
+    /// The size it takes in a text `available` points wide, its border's room included.
     func size(available: CGFloat) -> CGSize {
         guard let media = file?.media else {
             return CGSize(width: min(available, 120), height: 80)
         }
         switch media.kind {
         case .image:
-            return PictureLayout.size(of: media, width: resizing ?? width.map(CGFloat.init), in: available)
+            let room = room
+            let size = PictureLayout.size(of: media, width: resizing ?? width.map(CGFloat.init),
+                                          in: available - room.leading - room.trailing)
+            return CGSize(width: size.width + room.leading + room.trailing, height: size.height + room.top + room.bottom)
         case .audio:
             return CGSize(width: 96, height: 34)
         case .video:
@@ -133,16 +150,27 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
     }
     #endif
 
-    /// The medium at `size`: a picture with round corners, a grey box until it is decoded; a
-    /// sound or video as its symbol on grey. `trailing` points of nothing follow it.
+    /// The medium in a box of `size`: a picture with round corners and its border, a grey box
+    /// until it is decoded; a sound or video as its symbol on grey. `trailing` points of nothing
+    /// follow it.
     private func drawing(_ size: CGSize, trailing: CGFloat = 0) -> PlatformImage? {
         guard size.width > 0, size.height > 0 else { return nil }
         if let drawn, drawn.size == size, drawn.trailing == trailing { return drawn.image }
-        let rect = CGRect(origin: .zero, size: size)
         let symbol = file?.media.kind == .audio ? "speaker.wave.2.fill" : file?.media.kind == .video ? "play.fill" : nil
+        let border = isImage ? border : nil
+        let box = CGRect(origin: .zero, size: size)
+        let rect = BorderArt.pictureRect(border, in: size)
+        let radius = BorderArt.cornerRadius(border, height: rect.height)
+        let (under, over) = (BorderArt.image(border, .under, box: size), BorderArt.image(border, .over, box: size))
         #if canImport(UIKit)
-        let image = UIGraphicsImageRenderer(size: CGSize(width: size.width + trailing, height: size.height)).image { _ in
-            let path = UIBezierPath(roundedRect: rect, cornerRadius: min(10, size.height / 2))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: size.width + trailing, height: size.height)).image { context in
+            under?.draw(in: box)
+            context.cgContext.saveGState()
+            defer {
+                context.cgContext.restoreGState()
+                over?.draw(in: box)
+            }
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: radius)
             path.addClip()
             if let picture, symbol == nil {
                 picture.draw(in: rect)
@@ -156,17 +184,25 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
             }
         }
         #else
-        let image = NSImage(size: size, flipped: false) { [picture] _ in
-            let path = NSBezierPath(roundedRect: rect, xRadius: min(10, size.height / 2), yRadius: min(10, size.height / 2))
+        // Flipped, as the border's images are drawn.
+        let image = NSImage(size: size, flipped: true) { [picture] _ in
+            func draw(_ image: NSImage?, in rect: CGRect) {
+                image?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+            draw(under, in: box)
+            defer { draw(over, in: box) }
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
             path.addClip()
             if let picture, symbol == nil {
-                picture.draw(in: rect)
+                draw(picture, in: rect)
             } else {
                 NSColor.quaternaryLabelColor.setFill()
                 path.fill()
                 if let symbol, let mark = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
                     let side = min(size.height * 0.5, 22)
-                    mark.draw(in: NSRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
+                    draw(mark, in: NSRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side))
                 }
             }
             return true
@@ -178,11 +214,12 @@ final class PictureAttachment: NSTextAttachment, @unchecked Sendable {
 }
 
 /// A piece of a side copied, cut or dragged: its text and media in order, the media by id, so a
-/// picture pasted keeps its width.
+/// picture pasted keeps its width and border.
 struct Clip: Codable {
     enum Piece: Codable {
         case text(String)
-        case picture(id: String, width: UInt32?)
+        /// The border by its name.
+        case picture(id: String, width: UInt32?, border: String?)
     }
 
     var pieces: [Piece] = []
@@ -194,7 +231,7 @@ struct Clip: Codable {
         let string = text.string as NSString
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             if let picture = value as? PictureAttachment {
-                pieces.append(.picture(id: picture.mediaID, width: picture.width))
+                pieces.append(.picture(id: picture.mediaID, width: picture.width, border: picture.border?.name))
             } else {
                 let piece = string.substring(with: range).replacingOccurrences(of: "\u{FFFC}", with: "")
                 if !piece.isEmpty { pieces.append(.text(piece)) }
@@ -215,16 +252,17 @@ struct Clip: Codable {
     }
 
     var pictures: [String] {
-        pieces.compactMap { if case let .picture(id, _) = $0 { id } else { nil } }
+        pieces.compactMap { if case let .picture(id, _, _) = $0 { id } else { nil } }
     }
 
     func attributed(_ attributes: [NSAttributedString.Key: Any],
-                    picture: (String, UInt32?) -> NSAttributedString) -> NSAttributedString {
+                    picture: (SideDraft.Picture) -> NSAttributedString) -> NSAttributedString {
         let result = NSMutableAttributedString()
         for piece in pieces {
             switch piece {
             case let .text(text): result.append(NSAttributedString(string: text, attributes: attributes))
-            case let .picture(id, width): result.append(picture(id, width))
+            case let .picture(id, width, border):
+                result.append(picture(SideDraft.Picture(id: id, width: width, border: border.flatMap(PictureBorder.init(name:)))))
             }
         }
         return result
@@ -243,7 +281,7 @@ extension SideDraft {
             if let picture = value as? PictureAttachment {
                 texts[texts.count - 1] = current
                 let beside = current.isEmpty && !pictures.isEmpty
-                pictures.append(Picture(id: picture.mediaID, width: picture.width, beside: beside))
+                pictures.append(Picture(id: picture.mediaID, width: picture.width, beside: beside, border: picture.border))
                 texts.append("")
                 current = ""
             } else {

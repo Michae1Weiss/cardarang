@@ -122,6 +122,7 @@ private struct SideEditor: View {
                         PictureOverlay(picture: selection, barBottom: textHeight + 18 - 6, barHidden: model.dragging,
                                        resize: { model.editor?.setResizing(selection.id, $0) },
                                        setWidth: { model.editor?.setWidth(selection.id, $0) },
+                                       setBorder: { model.editor?.setBorder(selection.id, $0) },
                                        crop: { unit, shown in crop(selection.id, unit, shown) },
                                        remove: { model.editor?.remove(selection.id) },
                                        pointerZones: { model.editor?.setPointerZones(bar: $0, frame: $1) })

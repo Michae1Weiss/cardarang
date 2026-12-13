@@ -64,6 +64,8 @@ fn a_first_version_collection_keeps_its_cards_and_answers() {
     assert!(col.card(&card.id).unwrap().back.places.is_empty());
     // Schema 6: no picture stands beside another.
     assert!(col.card(&card.id).unwrap().back.beside.is_empty());
+    // Schema 7: no picture has a border.
+    assert!(col.card(&card.id).unwrap().back.borders.is_empty());
     drop(col);
 
     // Opening again runs no step twice.

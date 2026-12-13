@@ -16,6 +16,7 @@ struct MediaList: View {
     let ids: [String]
     /// Widths given to pictures, in points, by media id.
     var widths: [String: UInt32] = [:]
+    var borders: [String: PictureBorder] = [:]
     /// What a tap on a picture does; `nil` leaves taps to the card around it.
     var tap: ((String) -> Void)? = nil
 
@@ -23,7 +24,7 @@ struct MediaList: View {
         if !ids.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ids, id: \.self) { id in
-                    MediaView(id: id, width: widths[id], tap: tap.map { tap in { tap(id) } })
+                    MediaView(id: id, width: widths[id], border: borders[id], tap: tap.map { tap in { tap(id) } })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,13 +37,15 @@ struct MediaList: View {
 struct MediaRow: View {
     let ids: [String]
     var widths: [String: UInt32] = [:]
+    var borders: [String: PictureBorder] = [:]
     var tap: ((String) -> Void)? = nil
     @State private var available: CGFloat = 0
 
     var body: some View {
         RowLayout(spacing: PictureLayout.rowSpacing, lineSpacing: PictureLayout.rowLineSpacing) {
             ForEach(ids, id: \.self) { id in
-                MediaView(id: id, width: widths[id], tap: tap.map { tap in { tap(id) } }, row: available)
+                MediaView(id: id, width: widths[id], border: borders[id], tap: tap.map { tap in { tap(id) } },
+                          row: available)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -97,6 +100,7 @@ private struct RowLayout: Layout {
 private struct MediaView: View {
     let id: String
     let width: UInt32?
+    let border: PictureBorder?
     let tap: (() -> Void)?
     /// The width of the row it stands in; `nil` when it stands alone.
     var row: CGFloat? = nil
@@ -107,7 +111,7 @@ private struct MediaView: View {
         Group {
             if let file {
                 switch file.media.kind {
-                case .image: PictureView(file: file, width: width, tap: tap, row: row)
+                case .image: PictureView(file: file, width: width, border: border, tap: tap, row: row)
                 case .audio: SoundButton(url: file.url).fixedSize()
                 case .video:
                     if let row {
@@ -125,11 +129,12 @@ private struct MediaView: View {
     }
 }
 
-/// A picture at the size `PictureLayout` gives it. The corners round the picture itself:
-/// rounding a frame wider than the picture left its right corners square.
+/// A picture at the size `PictureLayout` gives it, its border around it. The corners round the
+/// picture itself: rounding a frame wider than the picture left its right corners square.
 private struct PictureView: View {
     let file: MediaFile
     let width: UInt32?
+    let border: PictureBorder?
     let tap: (() -> Void)?
     /// The width of the row it stands in; `nil` when it stands alone and takes the width there is.
     let row: CGFloat?
@@ -137,14 +142,16 @@ private struct PictureView: View {
     @State private var available: CGFloat = 0
 
     var body: some View {
-        let size = PictureLayout.size(of: file.media, width: width.map(CGFloat.init), in: row ?? available)
+        let room = BorderArt.room(border)
+        let size = PictureLayout.size(of: file.media, width: width.map(CGFloat.init),
+                                      in: (row ?? available) - room.leading - room.trailing)
         Group {
             if row != nil {
                 picture(size)
             } else {
                 Color.clear
                     .frame(maxWidth: .infinity)
-                    .frame(height: size.height)
+                    .frame(height: size.height + room.top + room.bottom)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
                     .overlay(alignment: .leading) { picture(size) }
             }
@@ -157,7 +164,8 @@ private struct PictureView: View {
     private func picture(_ size: CGSize) -> some View {
         AnimatedImage(image: image)
             .frame(width: size.width, height: size.height)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            .clipShape(.rect(cornerRadius: BorderArt.cornerRadius(border, height: size.height), style: .continuous))
+            .bordered(border, size: size)
             .contentShape(.rect)
             // In a session a tap on the card shows the answer.
             .gesture(TapGesture().onEnded { tap?() }, including: tap == nil ? .none : .all)
